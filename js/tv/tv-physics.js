@@ -137,6 +137,8 @@ export function pilot(req, slot) {
     from: startingLane,
     changedAt: -1,
     seq: 0,
+    perfect: false,
+    startUsed: false,
     ...flightKit(),
     ...kit(),
     rings: 0,
@@ -175,12 +177,18 @@ export function scoreRow(p, row) {
     points = 0;
   if (hazard(item)) {
     if (invincible(p, row.at)) {
+      if (p.barrierUntil > row.at) {
+        p.shatter = row.at;
+        p.pulse = { kind: 'shield', at: row.at };
+      }
       p.breaks++;
       type = 'break';
       points = 150;
       p.skill = { type: 'break', at: row.at };
     } else if (p.shield) {
       p.shield = false;
+      p.shatter = row.at;
+      p.pulse = { kind: 'shield', at: row.at };
       p.saves++;
       type = 'smash';
       points = 200;
@@ -423,6 +431,14 @@ export class Race {
       if (this.phase === 'joining' && this.players.length === 1 && typeof msg.challenge === 'boolean') {
         p.challenge = msg.challenge;
       }
+      if (msg.start === true && !p.startUsed && ['countdown', 'flying'].includes(this.phase)) {
+        p.startUsed = true;
+        if (this.phase === 'flying' && this.time <= 0.65) {
+          p.perfect = true;
+          surge(p, this.time, 0.95);
+          p.effect = { text: 'PERFECT START!', at: this.time };
+        }
+      }
       if (this.phase === 'flying' && msg.use === p.uses + 1) activate(this, p, this.time);
       if (this.phase === 'flying' && msg.dash === p.dashes + 1) dash(this.players, p, this.time);
       if (p.lane !== msg.lane) {
@@ -489,6 +505,10 @@ export class Race {
       slot: p.slot,
       lane: p.lane,
       seq: p.seq,
+      perfect: p.perfect,
+      startUsed: p.startUsed,
+      startWindow: this.phase === 'flying' && this.time <= 0.65,
+      fx: p.pulse ?? null,
       challenge: p.challenge,
       score: p.score,
       rings: p.rings + p.miniRings,

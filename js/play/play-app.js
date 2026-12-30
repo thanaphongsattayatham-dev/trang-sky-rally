@@ -380,7 +380,27 @@ export class PlayApp {
     });
     this.canChallenge = data.phase === 'joining' && data.seats.length === 1;
     if (!this.canChallenge || seat.seq >= this.seq) this.challenge = this.canChallenge && seat.challenge;
+    this.startReady = (data.phase === 'countdown' || seat.startWindow) && !seat.startUsed;
+    if (seat.seq >= this.seq) this.pendingStart = false;
     this.updateDash(seat, live && allowed);
+    const pulse = seat.perfect && !this.perfectSeen ? 'start' : seat.fx?.kind;
+    if (live && pulse && (pulse === 'start' || this.lastPulse !== seat.fx?.at)) {
+      this.perfectSeen = seat.perfect;
+      this.lastPulse = seat.fx?.at;
+      safeVibrate(
+        {
+          start: [65, 30, 80],
+          gold: [35, 30, 35, 30, 95],
+          rocket: 135,
+          storm: [45, 25, 45],
+          zap: [20, 15, 70],
+          magnet: [25, 45, 25],
+          shield: [18, 20, 60],
+          barrier: 65,
+          strike: [70, 25, 70],
+        }[pulse] || 20,
+      );
+    }
     const btn = this.el.use;
     btn.hidden = !live;
     if (seat.seq >= this.seq) this.pendingItem = 0;
@@ -427,6 +447,18 @@ export class PlayApp {
         : 'เล่นเดี่ยว • แตะท้าบอตระดับเซียน';
       return;
     }
+    if (this.startReady || (seat.startUsed && (seat.startWindow || (!active && seat.finish == null)))) {
+      button.disabled = !!this.pendingStart || !!seat.startUsed;
+      button.style.setProperty('--fuel', 1);
+      button.firstElementChild.textContent = seat.perfect
+        ? 'PERFECT START!'
+        : seat.startUsed
+          ? 'ออกตัวปกติ'
+          : active
+            ? 'GO! กดเลย!'
+            : 'กดตอนเห็น GO!';
+      return;
+    }
     // A direct ACK can beat the older, still fully charged status on another transport.
     const ready = active && seat.energy === 100 && !seat.dashing && seat.seq >= this.lastDashSeq;
     if (this.pendingDash && seat.seq >= this.seq) this.pendingDash = 0;
@@ -454,6 +486,11 @@ export class PlayApp {
       return;
     }
     this.el.dash.disabled = true;
+    if (this.startReady) {
+      this.pendingStart = true;
+      this._move(0);
+      return;
+    }
     this.pendingDash = this.dashNumber;
     this.lastDashSeq = this.seq + 1;
     this._move(0);
@@ -526,6 +563,7 @@ export class PlayApp {
     // Include an unconfirmed dash in a newer lane change; it must survive reordered packets.
     if (this.canChallenge) msg.challenge = this.challenge;
     if (this.pendingItem) msg.use = this.pendingItem;
+    if (this.pendingStart) msg.start = true;
     if (this.pendingDash) msg.dash = this.pendingDash;
     const send = () => this.transport.send(TRANSPORT_EVENTS.STEER_INPUT, msg);
     this.retry = setInterval(send, CONFIG.transport.laneRetryMs);
@@ -538,6 +576,7 @@ export class PlayApp {
     if (!this._isMyLaunch(data) || !Number.isSafeInteger(data.seq) || data.seq < this.seq) return;
     this.pendingDash = 0;
     this.pendingItem = 0;
+    this.pendingStart = false;
     this.seq = data.seq;
     this.lane = data.lane;
     this._stopLaneRetry();
@@ -913,6 +952,9 @@ export class PlayApp {
       if (ok) this.audio.playWhoosh();
     });
 
+    this.perfectSeen = false;
+    this.lastPulse = null;
+    this.pendingStart = false;
     this.activeLaunchId = generateId('launch');
     this.state = 'queued';
     this.pendingDash = 0;

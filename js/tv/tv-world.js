@@ -1,3 +1,4 @@
+import { landmarks } from './spectacle.js';
 /** Shared sky course. The whole route is built before the first start. */
 import * as T from 'three';
 import { CONFIG } from '../config.js';
@@ -27,6 +28,7 @@ class Batch {
     const pose = new T.Object3D();
     if (this.side) {
       const point = routeAt(-z, x + this.side * 10);
+      y += point.y;
       x = point.x;
       z = point.z;
       ry += point.yaw;
@@ -307,6 +309,7 @@ export class WorldManager {
     scene.add(this.goal);
     this.tint = new T.Color();
     this.layout(4);
+    this.showLandmarks = landmarks(scene, Batch, { box, ball, gem, cone });
   }
 
   layout(count) {
@@ -321,7 +324,7 @@ export class WorldManager {
       for (let v = 0; v < position.count; v++) {
         const d = uv.getY(v) * (length + 220) - 30;
         const point = routeAt(d, this.center(i) + (uv.getX(v) - 0.5) * (this.width - 0.52));
-        position.setXYZ(v, point.x, 0, point.z);
+        position.setXYZ(v, point.x, point.y, point.z);
       }
       position.needsUpdate = true;
     });

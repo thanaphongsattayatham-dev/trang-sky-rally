@@ -26,6 +26,7 @@ export class TVApp {
   }
 
   async start() {
+    window.speechSynthesis?.getVoices();
     this.ui.init();
     this.ui.updateLeaderboard(this.leaderboard);
     this._bindAdmin();
@@ -44,7 +45,7 @@ export class TVApp {
       if (
         p &&
         p.seq === data.seq &&
-        (data.use === p.uses || data.dash === p.dashes || typeof data.challenge === 'boolean')
+        (data.start || data.use === p.uses || data.dash === p.dashes || typeof data.challenge === 'boolean')
       )
         this._sync(clock(), true);
       if (p)
@@ -77,6 +78,22 @@ export class TVApp {
     const r = this.race;
     const oldRow = r.nextRow;
     r.advance(now);
+    for (const p of r.players) {
+      if (!p.bot && !p.announced) {
+        p.announced = true;
+        this.audio.playWhoosh();
+        if (this.audio.unlocked && !this.audio.muted && window.speechSynthesis) {
+          const voice = speechSynthesis.getVoices().find((v) => v.localService && v.lang.startsWith('th'));
+          if (voice && !speechSynthesis.speaking) {
+            const call = new SpeechSynthesisUtterance('นักบิน ' + p.name);
+            call.voice = voice;
+            call.lang = 'th-TH';
+            call.rate = 1.22;
+            speechSynthesis.speak(call);
+          }
+        }
+      }
+    }
     const remaining = r.phase === 'clear' ? 0 : Math.max(0, Math.ceil(r.until - now));
     const changed = this.phase !== r.phase || this.round !== r.round;
     if (changed) {
@@ -115,6 +132,10 @@ export class TVApp {
       .map((p) =>
         [
           p.energy === 100,
+          p.perfect,
+          p.startUsed,
+          r.time <= 0.65,
+          p.pulse?.at,
           p.dashes,
           p.dashUntil > r.time,
           p.item,
@@ -128,6 +149,16 @@ export class TVApp {
     const skillChange = this.skillState !== skillState;
     this.skillState = skillState;
     if (r.phase === 'flying') {
+      for (const p of r.players) {
+        if (p.pulse && p.playedPulse !== p.pulse) {
+          p.playedPulse = p.pulse;
+          this.audio.playItem(p.pulse.kind);
+        }
+        if (p.perfect && !p.cheered) {
+          this.audio.playWhoosh();
+          p.cheered = true;
+        }
+      }
       const rings = r.players.reduce((sum, p) => sum + p.miniRings, 0);
       if (rings > this.lastRings && now > (this.nextRingSound || 0)) {
         this.audio.playRingTick();
@@ -211,7 +242,7 @@ export class TVApp {
         this.ui.progress(r);
       }
       if (r.phase === 'summary') drawReplay(document.getElementById('photo'), r, now);
-      this.scene.update(dt, r.players, r.course, r.time, r.phase, r.storms);
+      this.scene.update(dt, r.players, r.course, r.time, r.phase, r.storms, r.until - now);
     }
     this.frames++;
     if (now - this.statsAt > 1) {
@@ -318,8 +349,9 @@ export class TVApp {
             launchId: p.launchId,
             seq: p.seq + 1,
             lane: p.lane + delta,
+            start: !item && delta === 0 && r.time <= 0.65,
             use: item ? p.uses + 1 : undefined,
-            dash: !item && delta === 0 ? p.dashes + 1 : undefined,
+            dash: !item && delta === 0 && r.time > 0.65 ? p.dashes + 1 : undefined,
           });
           return;
         }

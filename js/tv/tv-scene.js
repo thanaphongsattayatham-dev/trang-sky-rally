@@ -1,3 +1,5 @@
+import { flightFX } from './flight-fx.js';
+import { hill, trackBank } from './tv-route.js';
 import { ArcadeScene } from './arcade-scene.js';
 import { heightAt, activeLanes } from './race-skills.js';
 import { routeAt, bankAt } from './tv-route.js';
@@ -194,7 +196,7 @@ function skyBridge(scene) {
     for (let v = 0; v < position.count; v++) {
       const d = path.start + uv.getY(v) * (path.end - path.start);
       const pt = routeAt(d, (uv.getX(v) - 0.5) * 19.48);
-      position.setXYZ(v, pt.x, heightAt(path, d) + 0.03, pt.z);
+      position.setXYZ(v, pt.x, pt.y + heightAt(path, d) + 0.03, pt.z);
     }
     position.needsUpdate = true;
   };
@@ -395,6 +397,7 @@ export class TVScene {
     root.add(tag);
     return {
       root,
+      effects: flightFX(root),
       bubble,
       rim,
       sparkle,
@@ -413,6 +416,7 @@ export class TVScene {
     this.scene.remove(f.root);
     f.plane.userData.disposed = true;
     f.root.traverse((node) => {
+      if (node.isInstancedMesh) node.dispose();
       if (!node.material) return;
       // The six paper body geometries are shared by all flights.
       if (node !== f.plane.userData.bodyMesh && !node.isSprite) node.geometry.dispose();
@@ -447,10 +451,20 @@ export class TVScene {
     const { plane, trail, root, pad, tag, history } = f;
     f.lateral = x;
     const point = routeAt(this.split ? p.distance : 0, x);
-    root.position.set(point.x, this.split ? p.altitude : 0, point.z);
-    root.rotation.y = point.yaw;
+    root.position.set(point.x, this.split ? p.altitude + point.y : 0, point.z);
+    root.rotation.set(
+      this.split ? (hill(p.distance + 2) - hill(p.distance - 2)) / 4 : 0,
+      point.yaw,
+      this.split ? trackBank(p.distance) : 0,
+      'YXZ',
+    );
     plane.scale.setScalar(scale);
     plane.position.set(0, y, 0);
+    f.effects(p, t, y, flying);
+    if (f.intro) {
+      plane.rotation.set(0, 0, 0);
+      f.intro = false;
+    }
     const life = (t - p.ringAt) / 0.14;
     f.sparkle.visible = flying && life >= 0 && life < 1;
     if (f.sparkle.visible) {
@@ -518,7 +532,7 @@ export class TVScene {
       );
       obj.position.set(
         point.x,
-        0.14 + heightAt(p.sky, T.MathUtils.lerp(p.distance, rival.distance, u)),
+        point.y + 0.14 + heightAt(p.sky, T.MathUtils.lerp(p.distance, rival.distance, u)),
         point.z,
       );
       obj.rotation.set(0, point.yaw, 0);
@@ -558,7 +572,7 @@ export class TVScene {
     sparks.instanceMatrix.needsUpdate = true;
   }
 
-  update(dt, players, course, time, phase, storms = []) {
+  update(dt, players, course, time, phase, storms = [], remaining = 0) {
     this.clock += dt;
     const count = players.length;
     const renderer = this.renderer;
@@ -573,6 +587,22 @@ export class TVScene {
     for (const fx of this.sparks) fx.visible = false;
     for (const [i, p] of players.entries()) {
       this._positionAircraft(p, i, time, dt, flying && p.finish === null, players);
+      const f = this.fleet[i];
+      f.born ??= this.clock;
+      if (!p.bot && (phase === 'joining' || phase === 'countdown')) {
+        const grid = phase === 'countdown';
+        const age = grid ? 3 - remaining : this.clock - f.born;
+        const u = T.MathUtils.clamp(age / (grid ? 1.68 : 1.28), 0, 1);
+        const enter = T.MathUtils.smoothstep(u, 0, 0.35);
+        const reveal = enter * (1 - T.MathUtils.smoothstep(u, 0.54, 1));
+        f.plane.position.z = (1 - enter) * (grid ? 9 : 13);
+        f.plane.position.y += reveal * (grid ? 3.65 : 1.1) - (1 - enter) * 3;
+        f.intro = true;
+        f.plane.rotation.z = u >= 0.64 ? 0 : 2 * Math.PI * T.MathUtils.smoothstep(u, 0.08, 0.64);
+        f.plane.rotation.y = -reveal * 0.72;
+        f.plane.rotation.x = 0.1 + reveal * 0.48;
+        f.plane.scale.multiplyScalar(1 + reveal * (grid ? 0.63 : 0.32));
+      }
       if (flying) this.pickupBurst(p, time);
     }
     const W = renderer.domElement.width / renderer.getPixelRatio();
@@ -596,12 +626,14 @@ export class TVScene {
       const here = routeAt(d, split ? hero.lateral * (narrow ? 0.13 : 0.34) : 0);
       camera.position.set(
         here.x + Math.sin(here.yaw) * 37 * zoom,
-        2 + 18 * zoom + (split ? focus.altitude : 0),
+        here.y + 2 + 18 * zoom + (split ? focus.altitude : 0),
         here.z + Math.cos(here.yaw) * 37 * zoom,
       );
       camera.rotation.order = 'YXZ';
       camera.rotation.y = here.yaw;
-      camera.rotation.x = -0.282 + (split ? (heightAt(focus.sky, d + 24) - focus.altitude) * 0.011 : 0);
+      camera.rotation.x =
+        -0.282 +
+        (split ? (heightAt(focus.sky, d + 24) - focus.altitude + (hill(d + 32) - hill(d)) * 1.8) * 0.011 : 0);
       this.showBridge(split ? focus.sky : null);
       const boosting =
         split &&
@@ -612,9 +644,17 @@ export class TVScene {
         focus.finish === null;
       const burst = boosting && focus.burstUntil > time;
       const kick = split && focus.kickUntil > time && focus.finish === null;
+      // Widen the view on the approach to the toy robot, keeping all three lanes visible.
+      const approach = split
+        ? T.MathUtils.smoothstep(d, 545, 608) * (1 - T.MathUtils.smoothstep(d, 653, 710))
+        : 0;
+      camera.rotation.x += approach * 0.046;
       camera.fov = T.MathUtils.damp(
         camera.fov,
-        burst ? 57 : boosting && focus.dashUntil > time ? 54 : boosting ? 49 : kick ? 45 : 42,
+        Math.max(
+          42 + 12 * approach,
+          burst ? 57 : boosting && focus.dashUntil > time ? 54 : boosting ? 49 : kick ? 45 : 42,
+        ),
         burst ? 21 : 9,
         dt,
       );
@@ -624,8 +664,10 @@ export class TVScene {
         10,
         dt,
       );
+      if (phase === 'countdown') camera.fov = 42 - 9 * T.MathUtils.smoothstep(remaining, 1.25, 2.2);
       camera.updateProjectionMatrix();
       this.world.update(d, biomeAt(split ? focus.progress : time), split ? 10 : dt, this.scene);
+      this.world.showLandmarks(d, time, split);
       this.world.sky.position.copy(camera.position);
       this.drawWake(focus, players, time);
       this.arcade.draw(split ? focus : null, course, time, storms, front);
@@ -657,9 +699,12 @@ export class TVScene {
       for (const [k, slots] of this.pool.entries()) {
         const row = split ? course[focus.nextRow + k] : null;
         const lanes = row && activeLanes(focus, row);
-        const height = row ? heightAt(focus.sky, -row.z) : 0;
+
         for (const [lane, entry] of slots.entries()) {
           const group = entry.group;
+          const height = row
+            ? heightAt(focus.sky, -row.z) + hill(-row.z) + this.world.x(0, lane) * trackBank(-row.z)
+            : 0;
           group.visible = !!row && -row.z - d < 134;
           entry.marker.visible = group.visible && hazard(lanes[lane]);
           if (!group.visible) continue;

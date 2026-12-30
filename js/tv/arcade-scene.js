@@ -138,7 +138,7 @@ export class ArcadeScene {
   }
   place(obj, d, lane, y) {
     const at = routeAt(d, this.world.x(0, lane));
-    obj.position.set(at.x, y, at.z);
+    obj.position.set(at.x, y + at.y, at.z);
     obj.rotation.set(0, at.yaw, 0);
     obj.visible = true;
   }
@@ -170,6 +170,8 @@ export class ArcadeScene {
           const pull = p.magnetUntil > time ? Math.max(0, 1 - distance / 25) : 0;
           if (pull) {
             const target = routeAt(ring.d, this.world.x(0, p.lane));
+            this.obj.position.y +=
+              Math.sin(Math.PI * pull) * 1.7 + (target.y - this.obj.position.y + height + 1.88) * pull;
             this.obj.position.x += (target.x - this.obj.position.x) * pull;
             this.obj.position.z += (target.z - this.obj.position.z) * pull;
           }
@@ -197,7 +199,7 @@ export class ArcadeScene {
       } else if (row.event === 'laser') {
         obj.scale.y = leadGap < 32 ? 1 : 0.62 + 0.38 * Math.sin(leadGap * 0.25);
       } else if (row.event === 'lava') {
-        obj.position.y = fall * 13;
+        obj.position.y += fall * 13;
         obj.rotation.y += fall * 5;
       } else if (row.event === 'wind') {
         this.place(obj, -row.z, row.windLane, 0);

@@ -27,8 +27,18 @@ export function routeAt(d, side = 0) {
     x: xs[i] + (d - i) * (xs[i + 1] - xs[i]) + side * c,
     z: zs[i] + (d - i) * (zs[i + 1] - zs[i]) + side * s,
     yaw: -h,
+    y: hill(d) + side * trackBank(d),
   };
 }
 export function bankAt(d) {
   return (heading(d + 9) - heading(d - 9)) * 0.55;
+}
+
+export function hill(d) {
+  if (d <= start || d >= end) return 0;
+  return 9 * Math.sin((8 * Math.PI * (d - start)) / (end - start)) ** 2;
+}
+export function trackBank(d) {
+  if (d <= start || d >= end) return 0;
+  return bankAt(d) * 1.45 * Math.min(1, (d - start) / 45, (end - d) / 45);
 }

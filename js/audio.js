@@ -117,6 +117,33 @@ export class GameAudio {
     osc.stop(now + 0.35);
   }
 
+  playItem(kind) {
+    if (!this._ready()) return;
+    const [start, end, duration, shape] = {
+      rocket: [80, 680, 0.46, 'triangle'],
+      storm: [280, 37, 0.6, 'triangle'],
+      magnet: [400, 1600, 0.32, 'sine'],
+      shield: [2600, 410, 0.21, 'triangle'],
+      barrier: [170, 820, 0.28, 'sine'],
+      gold: [560, 2040, 0.55, 'sine'],
+      zap: [1700, 110, 0.25, 'sawtooth'],
+      strike: [640, 46, 0.31, 'sawtooth'],
+    }[kind] || [380, 760, 0.24, 'sine'];
+    const t = this.ctx.currentTime,
+      o = this.ctx.createOscillator(),
+      g = this.ctx.createGain();
+    o.type = shape;
+    o.frequency.setValueAtTime(start, t);
+    o.frequency.exponentialRampToValueAtTime(end, t + duration);
+    g.gain.setValueAtTime(0.001, t);
+    g.gain.linearRampToValueAtTime(0.055, t + 0.02);
+    g.gain.exponentialRampToValueAtTime(0.001, t + duration);
+    o.connect(g);
+    g.connect(this.ctx.destination);
+    o.start(t);
+    o.stop(t + duration);
+  }
+
   playRingTick() {
     if (!this._ready()) return;
     const t = this.ctx.currentTime;

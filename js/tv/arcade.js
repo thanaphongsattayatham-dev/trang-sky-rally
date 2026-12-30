@@ -116,6 +116,7 @@ export function collect(p, row, ring, lane, t) {
   p.bestChain = Math.max(p.bestChain, p.cleanRun);
   if (t >= p.goldUntil && p.chain >= GOLD_GOAL) {
     p.golds++;
+    p.pulse = { kind: 'gold', at: t };
     p.goldUntil = t + 3;
     p.chain = 0;
     p.slowUntil = 0;
@@ -147,6 +148,7 @@ export function activate(race, p, t) {
       text = 'นำอยู่! ได้เกราะ';
     }
   }
+  p.pulse = { kind, at: t };
   p.item = null;
   p.uses++;
   p.effect = { text, at: t };
@@ -158,6 +160,8 @@ function strike(p, t) {
   p.immuneUntil = t + 2.2;
   if (invincible(p, t) || p.shield) {
     if (!invincible(p, t)) p.shield = false;
+    p.shatter = t;
+    p.pulse = { kind: 'shield', at: t };
     p.effect = { text: 'ป้องกันได้!', at: t };
     return;
   }
@@ -169,6 +173,8 @@ export function tickArcade(race, t, laneAt, goal) {
   for (const p of players) {
     if (p.shockAt && p.shockAt <= t) {
       p.shockAt = 0;
+      p.bolt = t;
+      p.pulse = { kind: 'strike', at: t };
       strike(p, t);
     }
     if (p.finish === null) {

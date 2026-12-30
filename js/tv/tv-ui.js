@@ -576,7 +576,7 @@ export class TVUI {
       }
       kit.firstElementChild.hidden = !p.shield;
       label(kit.lastElementChild, p.sky ? '★ ' + p.stars + '/3' : 'ห่วงใหญ่ ' + p.combo + '/3');
-      label(speed, Math.round(p.speed * 3.6) + ' km/h');
+      label(speed, (r.phase === 'countdown' ? 0 : Math.round(p.speed * 3.6)) + ' km/h');
       label(distance, Math.floor(p.distance) + ' / ' + goal + ' m');
       label(points, formatNumber(p.score) + ' PT');
       bar.style.transform = 'scaleX(' + p.distance / goal + ')';
@@ -591,6 +591,8 @@ export class TVUI {
       const fresh = fx && time - fx.at < 0.74;
       let text = '';
       if (done) text = 'FINISH  ' + p.finish.toFixed(3) + ' s';
+      else if (time <= (p.perfect ? 1.1 : 0.65) && r.phase === 'flying')
+        text = p.perfect ? 'PERFECT START!' : 'GO!';
       else if (p.shockAt)
         text = golden || p.shield || dash || p.barrierUntil > time ? 'กันช็อตได้!' : '⚡ ระวังช็อต!';
       else if (p.effect && time - p.effect.at < 0.7) text = p.effect.text;
@@ -686,7 +688,7 @@ export class TVUI {
       byId('timer').textContent = remaining;
       if (phase === 'countdown') byId('progress').style.transform = 'scaleX(0)';
       byId('timer-label').textContent =
-        phase === 'countdown' ? 'เตรียมบิน' : remaining <= 5 ? 'FINAL DASH' : 'วินาที';
+        phase === 'countdown' ? 'กดพุ่งตอน GO!' : remaining <= 5 ? 'FINAL DASH' : 'วินาที';
       if (changed || this.cards.length !== views.length) {
         this.makeScreens(views);
       }
