@@ -1,5 +1,5 @@
 import { CONFIG } from '../config.js';
-import { metersAt } from './tv-physics.js';
+import { metersAt } from './arena.js';
 
 export const routeLength = metersAt(CONFIG.gameplay.raceDurationSec);
 // Integrate a unit tangent in one-metre steps. Equal distances in any view

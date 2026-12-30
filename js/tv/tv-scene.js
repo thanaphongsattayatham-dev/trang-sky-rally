@@ -282,11 +282,12 @@ function makeRibbon(color) {
 }
 
 export class TVScene {
-  constructor(canvas) {
+  constructor(canvas, mobile = false) {
+    this.mobile = mobile;
     this.renderer = new T.WebGLRenderer({ canvas, antialias: true, powerPreference: 'high-performance' });
     this.scene = new T.Scene();
     this.camera = new T.PerspectiveCamera(42, 16 / 9, 0.4, 280);
-    this.scene.fog = new T.Fog(0xffdcb4, 39, 156);
+    this.scene.fog = new T.Fog(0xffdcb4, mobile ? 58 : 39, 156);
     const hemi = new T.HemisphereLight(0xfffbf3, 0xb1cbff, 1.75);
     const sun = new T.DirectionalLight(0xfff0d4, 2.05);
     sun.position.set(-24, 36, 15);
@@ -333,9 +334,16 @@ export class TVScene {
     this.fleet = [];
     this.clock = 0;
     this.resize = () => {
-      const width = Math.max(1, canvas.clientWidth);
-      this.renderer.setPixelRatio(Math.min(devicePixelRatio, 1920 / width, 1.5));
-      this.renderer.setSize(width, Math.max(1, canvas.clientHeight), false);
+      const width = canvas.clientWidth;
+      const height = canvas.clientHeight;
+      if (!width || !height) return;
+      // Keep the TV budget unchanged. Limit MSAA buffer size on tall phones and tablets.
+      const ratio = mobile
+        ? this.lightweight
+          ? Math.min(devicePixelRatio, 1.5, 720 / width)
+          : Math.min(Math.max(1.5, devicePixelRatio), 3, 1440 / width, Math.sqrt(2600000 / (width * height)))
+        : Math.min(devicePixelRatio, 1920 / width, 1.5);
+      this.renderer.setDrawingBufferSize(width, height, ratio);
     };
     new ResizeObserver(this.resize).observe(canvas);
     this.resize();
@@ -572,13 +580,13 @@ export class TVScene {
     sparks.instanceMatrix.needsUpdate = true;
   }
 
-  update(dt, players, course, time, phase, storms = [], remaining = 0) {
+  update(dt, players, course, time, phase, storms = [], remaining = 0, shot = null) {
     this.clock += dt;
     const count = players.length;
     const renderer = this.renderer;
     renderer.info.reset();
     const split = (this.split = phase === 'flying' || phase === 'countdown');
-    const views = cameraPilots(players);
+    const views = shot ? [players[shot.slot]] : cameraPilots(players);
     const front = Math.max(...players.map((p) => p.distance));
     const tracks = split ? 1 : count;
     if (tracks !== this.world.count) this.world.layout(tracks);
@@ -589,7 +597,7 @@ export class TVScene {
       this._positionAircraft(p, i, time, dt, flying && p.finish === null, players);
       const f = this.fleet[i];
       f.born ??= this.clock;
-      if (!p.bot && (phase === 'joining' || phase === 'countdown')) {
+      if ((!shot || p.slot === shot.slot) && !p.bot && (phase === 'joining' || phase === 'countdown')) {
         const grid = phase === 'countdown';
         const age = grid ? 3 - remaining : this.clock - f.born;
         const u = T.MathUtils.clamp(age / (grid ? 1.68 : 1.28), 0, 1);
@@ -622,7 +630,17 @@ export class TVScene {
       const camera = split ? this.cameras[view] : this.camera;
       camera.aspect = (w * W) / (h * H);
       const narrow = camera.aspect < 1.3;
-      const zoom = split ? (narrow ? 0.84 : 0.6) : [1, 0.7, 0.82, 0.94, 1][count];
+      const zoom = this.mobile
+        ? Math.max(0.83, 0.54 / camera.aspect)
+        : shot?.side
+          ? 0.62
+          : shot?.slot != null
+            ? 0.72
+            : split
+              ? narrow
+                ? 0.84
+                : 0.6
+              : [1, 0.7, 0.82, 0.94, 1][count];
       const here = routeAt(d, split ? hero.lateral * (narrow ? 0.13 : 0.34) : 0);
       camera.position.set(
         here.x + Math.sin(here.yaw) * 37 * zoom,
@@ -664,7 +682,18 @@ export class TVScene {
         10,
         dt,
       );
-      if (phase === 'countdown') camera.fov = 42 - 9 * T.MathUtils.smoothstep(remaining, 1.25, 2.2);
+      if (this.mobile) {
+        camera.rotation.x -= 0.045;
+        camera.fov = Math.max(47, camera.fov);
+      } else if (shot?.side) {
+        camera.position.x = here.x + Math.cos(here.yaw) * 10 + Math.sin(here.yaw) * 10;
+        camera.position.z = here.z - Math.sin(here.yaw) * 10 + Math.cos(here.yaw) * 10;
+        camera.position.y = here.y + focus.altitude + 6;
+        camera.lookAt(hero.root.position.x, hero.root.position.y + 2, hero.root.position.z);
+        camera.fov = 57;
+      }
+      if (!this.mobile && phase === 'countdown')
+        camera.fov = 42 - 9 * T.MathUtils.smoothstep(remaining, 1.25, 2.2);
       camera.updateProjectionMatrix();
       this.world.update(d, biomeAt(split ? focus.progress : time), split ? 10 : dt, this.scene);
       this.world.showLandmarks(d, time, split);
@@ -692,7 +721,10 @@ export class TVScene {
         f.shadow.material.opacity = 0.42 * alpha;
         for (const mesh of f.trail)
           mesh.material.opacity = alpha * (other.dashUntil > time || other.turboUntil > time ? 0.95 : 0.62);
-        f.tag.visible = !split || (rival && gap > -5 && gap < 85 && focus.altitude - other.altitude < 3);
+        f.tag.visible =
+          !split ||
+          (!!shot && !this.mobile && !rival) ||
+          (rival && gap > -5 && gap < 85 && focus.altitude - other.altitude < 3);
         f.tag.material.opacity = rival ? Math.min(1, (85 - gap) / 30) : 1;
         f.pad.visible = !rival;
       }

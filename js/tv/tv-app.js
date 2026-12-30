@@ -1,3 +1,4 @@
+import { direct } from './arena.js';
 import { drawReplay } from './photo-finish.js';
 import { CONFIG } from '../config.js';
 import { createTransport, TRANSPORT_EVENTS as E } from '../transport.js';
@@ -45,7 +46,11 @@ export class TVApp {
       if (
         p &&
         p.seq === data.seq &&
-        (data.start || data.use === p.uses || data.dash === p.dashes || typeof data.challenge === 'boolean')
+        (data.start ||
+          data.controller ||
+          data.use === p.uses ||
+          data.dash === p.dashes ||
+          typeof data.challenge === 'boolean')
       )
         this._sync(clock(), true);
       if (p)
@@ -74,6 +79,18 @@ export class TVApp {
     this.frame();
   }
 
+  announce(text) {
+    if (!this.audio.unlocked || this.audio.isMuted() || !window.speechSynthesis || speechSynthesis.speaking)
+      return;
+    const voice = speechSynthesis.getVoices().find((v) => v.localService && v.lang.startsWith('th'));
+    if (!voice) return;
+    const call = new SpeechSynthesisUtterance(text);
+    call.voice = voice;
+    call.lang = 'th-TH';
+    call.rate = 1.22;
+    speechSynthesis.speak(call);
+  }
+
   _sync(now, force = false) {
     const r = this.race;
     const oldRow = r.nextRow;
@@ -82,16 +99,7 @@ export class TVApp {
       if (!p.bot && !p.announced) {
         p.announced = true;
         this.audio.playWhoosh();
-        if (this.audio.unlocked && !this.audio.muted && window.speechSynthesis) {
-          const voice = speechSynthesis.getVoices().find((v) => v.localService && v.lang.startsWith('th'));
-          if (voice && !speechSynthesis.speaking) {
-            const call = new SpeechSynthesisUtterance('นักบิน ' + p.name);
-            call.voice = voice;
-            call.lang = 'th-TH';
-            call.rate = 1.22;
-            speechSynthesis.speak(call);
-          }
-        }
+        this.announce('นักบิน ' + p.name);
       }
     }
     const remaining = r.phase === 'clear' ? 0 : Math.max(0, Math.ceil(r.until - now));
@@ -195,7 +203,7 @@ export class TVApp {
       overtaking ||
       changed ||
       remaining !== this.remaining ||
-      now - this.lastSent >= 1
+      now - this.lastSent >= (!r.practice && r.phase === 'flying' ? 0.18 : 1)
     ) {
       const state = r.snapshot(now);
       this.transport.send(E.AIRSPACE_STATUS, {
@@ -220,6 +228,25 @@ export class TVApp {
     this.prevFrame = now;
     this._sync(now);
     const r = this.race;
+    const shot = direct(r, r.broadcast);
+    if (
+      shot &&
+      shot !== r.broadcast &&
+      (!this.lastCall || now - this.lastCall > 5 || (shot.final && !r.broadcast?.final))
+    ) {
+      const p = r.players[shot.slot];
+      this.announce(
+        shot.final
+          ? 'ทางตรงสุดท้ายแล้ว'
+          : shot.side
+            ? p.name + ' เปิดจรวดแล้ว'
+            : p.rank === 1
+              ? p.name + ' ขึ้นนำ'
+              : p.name + ' กำลังไล่แซง',
+      );
+      this.lastCall = now;
+    }
+    r.broadcast = shot;
     if (r.phase !== 'clear' && this.preview.phase !== 'clear') this.preview.next(now);
     if (r.phase === 'clear') {
       const demo = this.preview;
@@ -242,7 +269,7 @@ export class TVApp {
         this.ui.progress(r);
       }
       if (r.phase === 'summary') drawReplay(document.getElementById('photo'), r, now);
-      this.scene.update(dt, r.players, r.course, r.time, r.phase, r.storms, r.until - now);
+      this.scene.update(dt, r.players, r.course, r.time, r.phase, r.storms, r.until - now, r.broadcast);
     }
     this.frames++;
     if (now - this.statsAt > 1) {
@@ -306,6 +333,7 @@ export class TVApp {
     const sound = async () => {
       if (!this.audio.unlocked) await this.audio.unlock();
       else this.audio.toggleMute();
+      if (this.audio.isMuted()) window.speechSynthesis?.cancel();
       this.ui.updateAudioUI({ unlocked: this.audio.unlocked, muted: this.audio.isMuted() });
     };
     const fullscreen = () =>

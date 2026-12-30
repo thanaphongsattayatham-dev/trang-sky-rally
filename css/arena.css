@@ -1,0 +1,314 @@
+.assist {
+  display: flex;
+  gap: 6px;
+  justify-content: space-between;
+  margin: 10px 0 0;
+  color: #134280;
+  font-size: clamp(11px, 3.3vw, 15px);
+  font-weight: 700;
+}
+.assist label {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  cursor: pointer;
+  padding: 6px 4px;
+  border-radius: 10px;
+  background: #e8f3ff;
+}
+.assist input {
+  width: 17px;
+  height: 17px;
+  accent-color: #075be5;
+  margin: 0;
+}
+#play-status-overlay.is-pilot,
+#play-status-overlay.is-pilot * {
+  touch-action: none;
+  overscroll-behavior: none;
+  user-select: none;
+  -webkit-user-select: none;
+  -webkit-touch-callout: none;
+  -webkit-tap-highlight-color: transparent;
+}
+body:has(#play-status-overlay.is-pilot:not(.hidden)),
+html:has(#play-status-overlay.is-pilot:not(.hidden)) {
+  overscroll-behavior: none;
+  overflow: hidden;
+}
+#play-status-overlay.racing {
+  padding: 0;
+  overflow: hidden;
+  inset: 0;
+  height: 100dvh;
+  background: #081737;
+}
+.racing .play-overlay-card {
+  display: block;
+  position: relative;
+  border: none;
+  margin: 0;
+  max-height: none;
+  width: 100%;
+  max-width: none;
+  height: 100%;
+  padding: 0;
+  background: #071a39;
+  border-radius: 0;
+  overflow: hidden;
+  transform: none;
+  animation: none;
+}
+.racing .play-overlay-card > :not(#live-steer-box),
+.racing .play-overlay-card:before,
+.racing .play-overlay-card:after,
+.racing .lane-stats,
+.racing #lane-track,
+.racing #lane-hint,
+.racing #lane-bonus {
+  display: none;
+}
+.racing #live-steer-box {
+  position: absolute;
+  inset: 0;
+  display: block;
+  margin: 0;
+  height: 100%;
+}
+#cockpit {
+  position: absolute;
+  inset: 0;
+}
+#flight-view {
+  position: absolute;
+  top: 0;
+  left: 0;
+  width: 100%;
+  height: 79%;
+  display: block;
+}
+#cockpit:after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  background: linear-gradient(
+    #031332 0%,
+    #041331da 7%,
+    transparent 19%,
+    transparent 58%,
+    #061532e8 76%,
+    #061532
+  );
+  pointer-events: none;
+}
+.instruments {
+  position: absolute;
+  z-index: 1;
+  top: max(env(safe-area-inset-top), 10px);
+  left: 4%;
+  right: 4%;
+  display: grid;
+  grid-template-columns: 1fr auto 1fr;
+  text-align: left;
+  align-items: center;
+  font-size: clamp(13px, 4vw, 20px);
+  color: white;
+  line-height: 1.25;
+  text-shadow: 0 2px 4px #081832;
+  font-variant-numeric: tabular-nums;
+}
+#race-place {
+  font-size: 1.42em;
+  color: #ffe357;
+  font-weight: 900;
+  font-style: italic;
+}
+#race-time {
+  font-size: 1.2em;
+}
+#race-speed,
+#race-points {
+  text-align: right;
+  color: #83ffe8;
+}
+#race-meter {
+  grid-column: 1/-1;
+  background: #ffffff44;
+  height: 6px;
+  border-radius: 9px;
+  overflow: hidden;
+  margin: 6px 0;
+}
+#race-meter i {
+  display: block;
+  height: 100%;
+  background: var(--pilot);
+  transform-origin: left;
+}
+#race-name {
+  grid-column: 1/3;
+  font-weight: 800;
+  text-overflow: ellipsis;
+  overflow: hidden;
+  white-space: nowrap;
+}
+#race-points {
+  font-weight: 800;
+  color: #ffed8d;
+}
+#race-call {
+  position: absolute;
+  z-index: 1;
+  top: 20%;
+  left: 50%;
+  translate: -50% 0;
+  white-space: nowrap;
+  font-weight: 900;
+  font-style: italic;
+  color: #fff296;
+  font-size: clamp(18px, 5vw, 29px);
+  text-shadow:
+    0 3px 0 #11234f,
+    0 0 10px #04203f;
+}
+#race-call.go {
+  font-size: clamp(24px, 8.4vw, 55px);
+}
+:is(#switch-tv, #race-quality) {
+  position: absolute;
+  z-index: 1;
+  top: max(13%, calc(env(safe-area-inset-top) + 72px));
+  right: 4%;
+  border-radius: 14px;
+  background: #071938ba;
+  border: 1px solid #ffffff75;
+  padding: 5px 12px;
+  color: white;
+  font:
+    700 12px Prompt,
+    sans-serif;
+}
+.racing .abilities,
+.racing .lane-controls {
+  position: absolute;
+  left: max(4%, env(safe-area-inset-left));
+  right: max(4%, env(safe-area-inset-right));
+  width: auto;
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 3.5vw;
+}
+.racing .lane-controls {
+  bottom: max(3.4%, calc(env(safe-area-inset-bottom) + 10px));
+  height: 16%;
+}
+.racing .abilities {
+  bottom: calc(18% + max(3.4%, env(safe-area-inset-bottom) + 10px));
+  height: 11%;
+}
+.racing .lane-controls button,
+.racing .abilities button:is(#dash, #use-item) {
+  height: 100%;
+  margin: 0;
+  min-height: 0;
+  min-width: 0;
+  border-radius: clamp(14px, 4.6vw, 24px);
+  font-size: clamp(14px, 4.15vw, 22px);
+  line-height: 1.25;
+}
+.racing .abilities button:disabled {
+  opacity: 0.91;
+}
+.racing #use-item {
+  grid-column: 1;
+  grid-row: 1;
+}
+.racing #dash {
+  grid-column: 2;
+  grid-row: 1;
+}
+.racing .lane-controls button {
+  background: linear-gradient(150deg, #edfaff, #82cbff);
+  color: #092e61;
+  box-shadow:
+    0 6px #2774be,
+    inset 0 2px white;
+  gap: 1px;
+}
+.racing .lane-controls button:disabled {
+  opacity: 0.38;
+}
+.racing .lane-controls svg {
+  width: clamp(42px, 8dvh, 76px);
+}
+.racing .lane-controls button.pressed,
+.racing .abilities button.pressed {
+  transform: translateY(3px);
+  filter: brightness(1.4);
+}
+.racing .abilities button:enabled {
+  animation: ready-item 0.8s ease-in-out infinite alternate;
+}
+@keyframes ready-item {
+  to {
+    filter: brightness(1.23);
+    outline: 3px solid #fff8;
+    outline-offset: 2px;
+  }
+}
+@media (max-height: 500px) {
+  .racing .lane-controls button {
+    display: flex;
+    justify-content: center;
+    align-items: center;
+  }
+  .racing .lane-controls svg {
+    width: 32px;
+  }
+  :is(#switch-tv, #race-quality) {
+    top: 22%;
+  }
+  .instruments {
+    font-size: 12px;
+  }
+}
+
+.racing .abilities button:is(#dash, #use-item) {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 0.45dvh;
+}
+.racing #dash:after,
+.racing #use-item:before {
+  content: attr(data-icon);
+  font:
+    1000 clamp(20px, 4dvh, 38px) / 1 Arial,
+    sans-serif;
+  order: -1;
+}
+.racing #dash:after {
+  font-style: italic;
+  color: #ffef68;
+  text-shadow: 0 2px 3px #033b64;
+}
+.racing #use-item:disabled:before {
+  border: 2px solid #b8a7f4;
+  border-radius: 7px;
+  font-size: clamp(16px, 3.1dvh, 29px);
+  width: 1.1em;
+}
+.racing #dash:enabled:after {
+  color: #10497a;
+  text-shadow: none;
+}
+@media (max-height: 500px) {
+  .racing #dash:after,
+  .racing #use-item:before {
+    display: none;
+  }
+}
+
+#race-quality { left: 4%; right: auto; }
+#race-quality[aria-pressed='true'] { color: #95ffe9; border-color: #80eedb; }

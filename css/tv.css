@@ -1141,3 +1141,119 @@ body {
 [data-phase='countdown'] .screen span {
   animation: pilotEntrance 0.4s ease-out;
 }
+
+.on-air #pilots {
+  display: none;
+}
+#broadcast {
+  inset: 10% 0 0;
+  pointer-events: none;
+  z-index: 2;
+  background: linear-gradient(#04133140, transparent 27%, transparent 70%, #031334bd);
+  font-weight: 800;
+}
+#broadcast[hidden] {
+  display: none;
+}
+#broadcast header,
+#broadcast footer {
+  position: absolute;
+  display: flex;
+  align-items: center;
+  gap: 1cqw;
+  background: #0b1b40ef;
+  padding: 0.45cqw 1cqw;
+  border-radius: 0.72cqw;
+  font-size: 1.55cqw;
+}
+#broadcast header {
+  top: 3%;
+  left: 1.6%;
+  color: #ff677a;
+}
+#broadcast header span {
+  color: white;
+}
+#standings {
+  position: absolute;
+  top: 12%;
+  left: 1.6%;
+  width: 23%;
+}
+.standing {
+  display: grid;
+  position: absolute;
+  inset: 0 0 auto;
+  grid-template-columns: 2.6cqw 1fr auto;
+  align-items: center;
+  font-size: 1.38cqw;
+  border-radius: 0.65cqw;
+  background: #081633d9;
+  transition: transform 0.25s;
+  overflow: hidden;
+}
+.standing b {
+  background: var(--pilot);
+  text-align: center;
+  color: #081633;
+  font-size: 1.75cqw;
+  line-height: 1.72;
+}
+.standing strong {
+  padding-left: 0.72cqw;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.standing span {
+  padding: 0 0.6cqw;
+  font-size: 1.14cqw;
+  color: #ffe787;
+}
+.standing.watching {
+  outline: 0.17cqw solid var(--pilot);
+}
+#broadcast footer {
+  right: 1.6%;
+  bottom: 4%;
+  border-left: 0.6cqw solid var(--camera);
+  max-width: 31%;
+}
+#broadcast footer b {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  color: var(--camera);
+}
+#broadcast footer span {
+  white-space: nowrap;
+}
+#race-map {
+  position: absolute;
+  bottom: 10.5%;
+  left: 4%;
+  width: 59%;
+  height: 0.4cqw;
+  border-radius: 1cqw;
+  background: #ffffffe0;
+  box-shadow: 0 0 0 0.25cqw #0c2543;
+}
+#race-map:after {
+  content: '🏁';
+  position: absolute;
+  left: 100%;
+  top: -1.25cqw;
+  font-size: 1.8cqw;
+}
+.map-dot {
+  position: absolute;
+  background: var(--pilot);
+  color: #07172e;
+  translate: -50% -40%;
+  width: 2.1cqw;
+  line-height: 2.1cqw;
+  border-radius: 50%;
+  box-shadow: 0 0 0 0.2cqw #07172e;
+  text-align: center;
+  font-size: 1.3cqw;
+}

@@ -1,3 +1,4 @@
+import { LiveView } from './live-view.js';
 import { CONFIG, getPlaneModel } from '../config.js';
 import { sanitizeName, formatNumber, formatDistance, generateId, randRange, safeVibrate } from '../utils.js';
 import { createTransport, TRANSPORT_EVENTS, CONNECTION_STATUS } from '../transport.js';
@@ -87,7 +88,7 @@ export class PlayApp {
       statusDesc: document.getElementById('status-overlay-desc'),
       statusQueueBadge: document.getElementById('status-queue-badge'),
       liveSteerBox: document.getElementById('live-steer-box'),
-      laneButtons: Array.from(document.querySelectorAll('[data-step]')),
+      laneButtons: Array.from(document.querySelectorAll('.lane-controls button[data-step]')),
       laneLights: Array.from(document.querySelectorAll('#lane-track span')),
       laneHint: document.getElementById('lane-hint'),
       laneScore: document.getElementById('lane-score'),
@@ -145,6 +146,7 @@ export class PlayApp {
   }
 
   async start() {
+    this.liveView = new LiveView(this);
     this._loadSavedName();
     this._init3DStudio();
     this._buildModelSelector();
@@ -277,6 +279,7 @@ export class PlayApp {
     const now = performance.now();
     const gap = now - this.lastReceiptAt;
     if (gap > 4500) {
+      if (this.liveView?.data) this.liveView.stop();
       this.el.btnStatusCancel.classList.remove('hidden');
       this.el.statusDesc.textContent = 'กำลังเชื่อมต่อจออีกครั้ง…';
     }
@@ -363,7 +366,10 @@ export class PlayApp {
       ['ซ้ายบน', 'ขวาบน', 'ล่าง'],
       ['ซ้ายบน', 'ขวาบน', 'ซ้ายล่าง', 'ขวาล่าง'],
     ][data.screenCount]?.[seat.slot];
-    const position = data.phase !== 'joining' && screen ? ' • ' + screen : '';
+    const position =
+      (this.controller || seat.pose?.controller || !seat.pose) && data.phase !== 'joining' && screen
+        ? ' • ' + screen
+        : '';
     this.el.statusOverlay.style.setProperty('--pilot', team.color);
     this.el.statusOverlay.style.setProperty('--pilot-fill', team.fill);
     this._showStatusOverlay({
@@ -435,6 +441,7 @@ export class PlayApp {
                           : 'ห่วง 3 วงพุ่งแรง • สายฟ้าพุ่งทันที';
     this._ack(seat);
     if (this.retry) this._drawLanes();
+    this.liveView.update(data, seat);
   }
 
   updateDash(seat, active) {
@@ -556,11 +563,12 @@ export class PlayApp {
   _move(delta) {
     if (this.state !== 'flying') return;
     const lane = this.lane + delta;
-    if (lane < 0 || lane > 2) return;
+    if (!Number.isInteger(lane) || lane < 0 || lane > 2) return;
     this._stopLaneRetry();
     this.lane = lane;
     const msg = { clientId: this.transport.clientId, launchId: this.activeLaunchId, lane, seq: ++this.seq };
     // Include an unconfirmed dash in a newer lane change; it must survive reordered packets.
+    if (this.controller) msg.controller = true;
     if (this.canChallenge) msg.challenge = this.challenge;
     if (this.pendingItem) msg.use = this.pendingItem;
     if (this.pendingStart) msg.start = true;
@@ -578,7 +586,7 @@ export class PlayApp {
     this.pendingItem = 0;
     this.pendingStart = false;
     this.seq = data.seq;
-    this.lane = data.lane;
+    if ([0, 1, 2].includes(data.lane)) this.lane = data.lane;
     this._stopLaneRetry();
     this._drawLanes();
   }
@@ -965,7 +973,10 @@ export class PlayApp {
     this.lane = 1;
     this.confirmed = false;
     this.lastAttempt = this.lastReceiptAt = this.lastPoll = performance.now();
+    this.controller = document.getElementById('remote-only').checked || this.liveView.failed;
     this.request = {
+      arena: !this.controller,
+      autoItem: document.getElementById('auto-item').checked,
       clientId: this.transport.clientId,
       launchId: this.activeLaunchId,
       name: pilotName,
@@ -998,6 +1009,7 @@ export class PlayApp {
   }
 
   _showStatusOverlay({ icon, title, desc, queuePos, showSteer, showCancel }) {
+    if (!showSteer) this.liveView.stop();
     this.el.resultOverlay?.classList.add('hidden');
     if (!this.launchAnimation) {
       this.fold3d?.setPaused(true);
@@ -1021,6 +1033,7 @@ export class PlayApp {
   }
 
   _showResultCard(result) {
+    this.liveView.stop();
     this._stopLaneRetry();
     try {
       sessionStorage.removeItem(ACTIVE_KEY);
@@ -1090,7 +1103,8 @@ export class PlayApp {
       sessionStorage.removeItem(ACTIVE_KEY);
     } catch {}
     this.request = null;
-    this.resume=null;
+    this.liveView?.stop();
+    this.resume = null;
     this.launchAnimation = false;
     this.fold3d?.setPaused(false);
     this.state = 'ready';

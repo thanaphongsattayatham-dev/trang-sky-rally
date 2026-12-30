@@ -52,6 +52,25 @@ function resolveTransportMode(configuredMode) {
   }
 }
 
+// RTDB onValue still delivers one complete state to the phones. Send only
+// changed fields between full frames so the waiting queue isn't resent on every tick.
+export function racePatch(prev, next) {
+  if (!prev || prev.payload.phase !== 'flying' || next.payload.phase !== 'flying' ||
+      prev.payload.round !== next.payload.round || prev.sender !== next.sender ||
+      prev.payload.seats.length !== next.payload.seats.length) return null;
+  const patch = { id: next.id, ts: next.ts };
+  function diff(a, b, path) {
+    if (a === b) return;
+    if (a && b && typeof a === 'object' && typeof b === 'object' &&
+        Array.isArray(a) === Array.isArray(b) && (!Array.isArray(a) || a.length === b.length)) {
+      for (const key of Object.keys(b)) diff(a[key], b[key], path + '/' + key);
+      for (const key of Object.keys(a)) if (!(key in b)) patch[path + '/' + key] = null;
+    } else patch[path] = b ?? null;
+  }
+  diff(prev.payload, next.payload, 'payload');
+  return patch;
+}
+
 export class Transport {
   /**
    * @param {Object} options
@@ -496,6 +515,7 @@ export class Transport {
       const isOnline = Boolean(snap.val());
       if (isOnline) {
         if (this.role === 'tv') {
+          if (this._fb) this._fb.lastState = null;
           this._setStatus(CONNECTION_STATUS.CONNECTED);
         } else {
           // ฝั่ง Play ให้ส่ง PING เพื่อยืนยันว่าจอ TV เปิดอยู่ด้วย
@@ -549,8 +569,14 @@ export class Transport {
     const { dbMod, eventsRef, stateRef } = this._fb;
     // เขียนทับโหนดเดี่ยวสำหรับ AIRSPACE_STATUS เพื่อไม่ให้ฐานข้อมูลบวมและมือถือใหม่เห็นสถานะทันที!
     if (envelope.type === TRANSPORT_EVENTS.AIRSPACE_STATUS && this.role === 'tv') {
-      dbMod.set(stateRef, envelope).catch((err) => {
-        console.warn('[Transport] Firebase state set error:', err);
+      const fb = this._fb;
+      const patch = envelope.ts - fb.fullAt < 1000 ? racePatch(fb.lastState, envelope) : null;
+      if (!patch) fb.fullAt = envelope.ts;
+      fb.lastState = envelope;
+      const write = patch ? dbMod.update(stateRef, patch) : dbMod.set(stateRef, envelope);
+      write.catch((err) => {
+        fb.lastState = null;
+        console.warn('[Transport] Firebase state write error:', err);
       });
       return;
     }

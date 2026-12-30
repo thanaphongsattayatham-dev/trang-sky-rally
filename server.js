@@ -39,6 +39,9 @@ const MIME_TYPES = {
 const phonePaths = new Set([
   '/', '/play.html', '/favicon.ico', '/css/play.css', '/css/shared.css',
   '/js/play/play-app.js', '/js/play/paper-fold-3d.js', '/js/play/swipe.js',
+  '/js/play/live-view.js', '/css/arena.css',
+  '/js/tv/arena.js', '/js/tv/arcade.js', '/js/tv/arcade-scene.js', '/js/tv/race-skills.js', '/js/tv/tv-physics.js',
+  '/js/tv/tv-scene.js', '/js/tv/tv-route.js', '/js/tv/tv-world.js', '/js/tv/spectacle.js', '/js/tv/flight-fx.js',
   '/js/play/result-card.js', '/js/audio.js', '/js/config.js', '/js/transport.js',
   '/js/utils.js', '/js/plane-models.js', '/vendor/three.r170.min.js',
   '/vendor/three.LICENSE.txt', '/vendor/prompt.LICENSE.txt',

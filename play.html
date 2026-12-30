@@ -7,6 +7,7 @@
   <script type="importmap">{"imports":{"three":"./vendor/three.r170.min.js"}}</script>
   <link rel="stylesheet" href="./css/shared.css" />
   <link rel="stylesheet" href="./css/play.css" />
+  <link rel="stylesheet" href="./css/arena.css" />
 </head>
 <body class="play-body">
   <svg class="studio-symbols" width="0" height="0" aria-hidden="true">
@@ -107,6 +108,7 @@
     <section id="panel-select" class="play-card studio-panel">
       <div class="pick-title">เลือกเครื่องบิน <span id="model-count"></span></div><div id="model-grid" class="model-grid" role="radiogroup" aria-label="เลือกแบบเครื่องบินกระดาษ"></div>
 
+      <div class="assist"><label><input id="auto-item" type="checkbox"> ใช้ไอเทมอัตโนมัติ</label><label><input id="remote-only" type="checkbox"> ดูเกมบนทีวี</label></div>
       <button id="btn-go-fold" class="btn-launch" type="button">พับเครื่องบินลำนี้ <svg class="icon" viewBox="0 0 24 24"><use href="#chev"/></svg></button>
     </section>
 
@@ -223,6 +225,16 @@
 
       <div id="queue-info" class="hidden"><b id="queue-phase"></b><progress id="queue-progress" aria-label="ความคืบหน้ารอบปัจจุบัน"></progress></div>
       <div id="live-steer-box" class="live-steer-box hidden">
+        <div id="cockpit" hidden>
+          <canvas id="flight-view" aria-label="สนามแข่งของฉัน"></canvas>
+          <div class="instruments">
+            <strong id="race-place"></strong><b id="race-time"></b><b id="race-speed"></b>
+            <div id="race-meter"><i></i></div><span id="race-name"></span><span id="race-points"></span>
+          </div>
+          <div id="race-call"></div>
+          <button type="button" id="race-quality" aria-label="สลับความละเอียดภาพ" aria-pressed="true">ภาพคม HD</button>
+          <button type="button" id="switch-tv">ดูบนทีวี</button>
+        </div>
         <div class="lane-stats"><b id="lane-timer"></b><span><b id="lane-score"></b> คะแนน</span></div>
         <div id="lane-track" aria-hidden="true"><span></span><span></span><span></span></div>
         <p id="lane-hint" role="status"></p>

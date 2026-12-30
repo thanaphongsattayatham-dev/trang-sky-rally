@@ -1,3 +1,5 @@
+import { bankAt } from './tv-route.js';
+import { metersAt, pose } from './arena.js';
 import { ITEMS, populate, kit, collect, activate, tickArcade, award, invincible, blocked } from './arcade.js';
 /** Authoritative round clock and lane rules. Times are monotonic seconds. */
 import {
@@ -60,7 +62,7 @@ function steerBot(p, row, t, solo, round) {
 
 // 2,520 metres, 33–57 m/s before pickups.
 export const speedAt = (t) => 33 + (24 * t) / duration.flying;
-export const metersAt = (t) => (33 + (12 * t) / duration.flying) * t;
+export { metersAt };
 export const biomeAt = (t) =>
   Math.min(CONFIG.biomes.length - 1, Math.floor((Math.max(0, t) * CONFIG.biomes.length) / duration.flying));
 
@@ -131,6 +133,8 @@ export function pilot(req, slot) {
     sticker: req.sticker,
     power: req.power,
     bot: !!req.bot,
+    controller: req.arena !== true,
+    autoItem: req.autoItem === true,
     ace: !!req.bot && !!req.ace,
     challenge: false,
     lane: startingLane,
@@ -428,6 +432,7 @@ export class Race {
       return null;
     if (msg.seq > p.seq) {
       p.seq = msg.seq;
+      if (typeof msg.controller === 'boolean') p.controller = msg.controller;
       if (this.phase === 'joining' && this.players.length === 1 && typeof msg.challenge === 'boolean') {
         p.challenge = msg.challenge;
       }
@@ -482,6 +487,19 @@ export class Race {
         for (const p of this.players) move(p, this.course, cursor, end, solo, this.round);
         if (end === tick) {
           tickArcade(this, end, laneAt, metersAt(duration.flying));
+          for (const p of this.players) {
+            if (!p.autoItem || !p.item || p.finish !== null) continue;
+            const gap = (q) => (q !== p && q.finish === null ? q.distance - p.distance : 0);
+            if (p.item === 'zap' && !this.players.some((q) => gap(q) > 0)) continue;
+            if (
+              p.item === 'storm' &&
+              !this.players.some((q) => q.sky?.id === p.sky?.id && gap(q) < 0 && gap(q) > -55)
+            )
+              continue;
+            if (p.item === 'rocket' && (p.turboUntil > end || Math.abs(bankAt(p.distance + 24)) > 0.04))
+              continue;
+            activate(this, p, end);
+          }
           samplePack(this.players, end, laneAt, metersAt(duration.flying));
           for (const p of this.players) if (p.bot) botDash(this.players, p, end, this.course[p.nextRow]);
           this.packTick++;
@@ -505,6 +523,7 @@ export class Race {
       slot: p.slot,
       lane: p.lane,
       seq: p.seq,
+      pose: pose(p),
       perfect: p.perfect,
       startUsed: p.startUsed,
       startWindow: this.phase === 'flying' && this.time <= 0.65,
@@ -535,6 +554,9 @@ export class Race {
     }));
     return {
       round: this.round,
+      time: this.time,
+      storms: this.storms.map(({ d, lane, sky }) => ({ d, lane, sky: sky ?? null })),
+      countdownLeft: this.phase === 'countdown' ? Math.max(0, this.until - now) : 0,
       phase: this.phase,
       busy: this.phase !== 'clear',
       remaining: this.phase === 'clear' ? 0 : Math.max(0, Math.ceil(this.until - now - 1e-9)),

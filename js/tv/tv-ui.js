@@ -492,7 +492,66 @@ export class TVUI {
     byId('location').textContent = 'รอบสาธิต • บอต 4 ลำ';
   }
 
+  broadcast(r) {
+    const shot = r.broadcast,
+      board = byId('broadcast');
+    board.hidden = !shot;
+    byId('stage').classList.toggle('on-air', !!shot);
+    if (!shot) return;
+    if (this.broadRound !== r.round || this.rows?.length !== r.players.length) {
+      this.broadRound = r.round;
+      this.rows = r.players.map((p) => {
+        const row = coloredRow(p.slot, 'standing');
+        row.innerHTML = '<b></b><strong></strong><span></span>';
+        row.children[1].textContent = '#' + (p.slot + 1) + '  ' + p.name;
+        return row;
+      });
+      this.dots = r.players.map((p) => {
+        const dot = coloredRow(p.slot, 'map-dot');
+        dot.textContent = p.slot + 1;
+        return dot;
+      });
+      byId('standings').replaceChildren(...this.rows);
+      byId('race-map').replaceChildren(...this.dots);
+    }
+    const leader = Math.max(...r.players.map((p) => p.distance));
+    const focus = r.players[shot.slot];
+    const label = (el, value) => {
+      if (el.textContent !== value) el.textContent = value;
+    };
+    label(board.querySelector('header span'), shot.label);
+    label(board.querySelector('footer b'), '#' + (focus.slot + 1) + '  ' + focus.name);
+    label(board.querySelector('footer span'), Math.round(focus.speed * 3.6) + ' km/h');
+    board.style.setProperty('--camera', rules.pilots[focus.slot].color);
+    const sorted = [...r.players].sort((a, b) => a.rank - b.rank || a.slot - b.slot);
+    for (const [i, p] of sorted.entries()) {
+      const row = this.rows[p.slot],
+        dot = this.dots[p.slot];
+      row.style.transform = 'translateY(' + i * 110 + '%)';
+      row.classList.toggle('watching', p === focus);
+      label(row.children[0], String(p.rank));
+      label(
+        row.children[2],
+        p.finish != null
+          ? p.finish.toFixed(2) + ' วิ'
+          : p.rank === 1
+            ? sorted[1]?.rank === 1
+              ? 'นำร่วม'
+              : 'นำอยู่'
+            : '−' + Math.round(leader - p.distance) + ' ม.',
+      );
+      dot.style.left = (100 * p.distance) / metersAt(rules.raceDurationSec) + '%';
+      dot.style.top = (p.slot - (r.players.length - 1) / 2) * 2.35 + 'cqw';
+      dot.style.zIndex = p === focus ? '3' : '1';
+    }
+  }
+
   progress(r) {
+    this.broadcast(r);
+    if (r.broadcast) {
+      byId('progress').style.transform = 'scaleX(' + r.time / rules.raceDurationSec + ')';
+      return;
+    }
     const goal = metersAt(rules.raceDurationSec);
     const time = r.time;
     byId('progress').style.transform = 'scaleX(' + time / rules.raceDurationSec + ')';
@@ -633,6 +692,10 @@ export class TVUI {
     const changed = byId('stage').dataset.phase !== phase || this.round !== round;
     this.round = round;
     byId('stage').dataset.phase = phase;
+    if (phase !== 'flying') {
+      r.broadcast = null;
+      this.broadcast(r);
+    }
     byId('waiting').textContent = queue.length ? 'รอรอบถัดไป ' + queue.length + ' คน' : '';
     const biome =
       CONFIG.biomes[

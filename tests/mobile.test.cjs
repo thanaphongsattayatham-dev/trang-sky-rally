@@ -36,7 +36,7 @@ test('phone endpoint serves the studio and excludes staff and workspace files', 
   const url = await listen(t, true);
   assert.match(await (await fetch(url)).text(), /id="lane-left"/);
   for (const path of ['/play.html', '/vendor/three.r170.min.js', '/js/play/play-app.js',
-    '/vendor/prompt-thai-700-normal.woff2', '/css/play.css', '/api/state']) {
+    '/vendor/prompt-thai-700-normal.woff2', '/css/play.css', '/css/arena.css', '/js/play/live-view.js', '/js/tv/tv-scene.js', '/js/tv/arena.js', '/api/state']) {
     const res = await fetch(url + path);
     assert.equal(res.status, 200, path);
     await res.arrayBuffer();

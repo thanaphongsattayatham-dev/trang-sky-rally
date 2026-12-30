@@ -1,0 +1,233 @@
+import { pilot, makeCourse, metersAt, speedAt, laneAt } from '../tv/tv-physics.js';
+import { restore } from '../tv/arena.js';
+import { heightAt } from '../tv/race-skills.js';
+import { CONFIG } from '../config.js';
+const byId = (id) => document.getElementById(id);
+const goal = CONFIG.gameplay.raceDurationSec;
+const symbols = { storm: '🌪', barrier: '🛡', zap: '⚡', rocket: '🚀', magnet: '🧲' };
+export class LiveView {
+  constructor(app) {
+    this.app = app;
+    this.failed = false;
+    this.box = app.el.statusOverlay;
+    this.canvas = byId('flight-view');
+    const quality = byId('race-quality');
+    const applyQuality = () => {
+      quality.textContent = this.lightweight ? 'ภาพลื่น' : 'ภาพคม HD';
+      quality.setAttribute('aria-pressed', String(!this.lightweight));
+      if (this.scene) {
+        this.scene.lightweight = this.lightweight;
+        this.scene.resize();
+      }
+    };
+    try {
+      this.lightweight = localStorage.getItem('rally-lightweight') === '1';
+    } catch {}
+    applyQuality();
+    quality.onclick = () => {
+      this.lightweight = !this.lightweight;
+      applyQuality();
+      try {
+        localStorage.setItem('rally-lightweight', this.lightweight ? '1' : '0');
+      } catch {}
+    };
+    this.applyQuality = applyQuality;
+    byId('switch-tv').onclick = () => this.fallback();
+    this.canvas.addEventListener('webglcontextlost', () => {
+      this.failed = true;
+      if (this.data) this.fallback();
+    });
+    const block = (e) => {
+      if (this.box.classList.contains('is-pilot') && e.cancelable) e.preventDefault();
+    };
+    for (const type of [
+      'dblclick',
+      'contextmenu',
+      'gesturestart',
+      'gesturechange',
+      'gestureend',
+      'touchmove',
+      'selectstart',
+      'dragstart',
+    ])
+      this.box.addEventListener(type, block, { passive: false });
+    const reset = () => this.box.querySelectorAll('.pressed').forEach((b) => b.classList.remove('pressed'));
+    this.box.addEventListener('pointerdown', (e) => {
+      const b = e.target.closest('button:enabled');
+      if (b) {
+        b.classList.add('pressed');
+        b.setPointerCapture(e.pointerId);
+      }
+    });
+    for (const type of ['pointerup', 'pointercancel', 'lostpointercapture'])
+      this.box.addEventListener(type, (e) => e.target.closest('button')?.classList.remove('pressed'));
+    window.addEventListener('blur', reset);
+    document.addEventListener('visibilitychange', reset);
+  }
+  fallback() {
+    this.app.controller = true;
+    this.stop();
+    this.app._move(0);
+  }
+  stop() {
+    cancelAnimationFrame(this.raf);
+    this.raf = 0;
+    this.data = null;
+    this.box.classList.remove('racing');
+    byId('cockpit').hidden = true;
+  }
+  update(data, seat) {
+    if (data.phase === 'joining' && !this.module && !this.app.controller)
+      this.module = import('../tv/tv-scene.js').catch(() => null);
+    if (seat.pose?.controller) this.app.controller = true;
+    if (
+      !seat.pose ||
+      this.app.controller ||
+      seat.pose.controller ||
+      !['countdown', 'flying'].includes(data.phase)
+    ) {
+      this.stop();
+      return;
+    }
+    if (this.failed) return this.fallback();
+    this.box.classList.add('racing');
+    byId('cockpit').hidden = false;
+    if (this.id !== seat.launchId) {
+      this.id = seat.launchId;
+      this.slot = seat.slot;
+      this.course = makeCourse(data.round * 7919);
+      this.players = data.seats.map((s) =>
+        pilot(
+          {
+            ...s,
+            ...s.pose,
+            modelId: s.pose.model,
+            textureUrl: s.slot === seat.slot ? this.app.request?.textureUrl : null,
+          },
+          s.slot,
+        ),
+      );
+      this.last = 0;
+      this.visualTime = 0;
+    }
+    this.data = data;
+    this.seat = seat;
+    this.received = performance.now();
+    for (const s of data.seats) {
+      const p = this.players[s.slot];
+      restore(p, s, this.course);
+      p.sample = s.pose.progress / 1000;
+      if (!this.last || p.finish !== null || Math.abs(p.sample - p.progress) > 0.55) p.progress = p.sample;
+      p.target = s.lane;
+    }
+    byId('race-place').textContent = '#' + seat.rank + ' / ' + data.seats.length;
+    byId('race-speed').textContent =
+      (data.phase === 'countdown' ? 0 : Math.round(seat.pose.speed * 0.36)) + ' km/h';
+    byId('race-name').textContent = seat.slot + 1 + '  ' + seat.name;
+    byId('race-points').textContent = seat.score.toLocaleString('en-US') + ' PT';
+    byId('race-time').textContent = data.remaining + ' วิ';
+    const item = this.app.el.use;
+    item.hidden = false;
+    if (data.phase === 'countdown') item.disabled = true;
+    item.dataset.icon = seat.item ? symbols[seat.item] || '✦' : '?';
+    item.textContent = seat.item ? seat.itemName : seat.pose.auto ? 'ออโต้' : 'ไอเทม';
+    this.app.el.dash.dataset.icon = 'ϟ';
+    if (!this.scene && !this.loading) {
+      this.loading = (this.module || import('../tv/tv-scene.js'))
+        .then(({ TVScene }) => {
+          this.scene = new TVScene(this.canvas, true);
+          this.applyQuality();
+          if (this.data) this.raf = requestAnimationFrame(this.frame);
+        })
+        .catch((e) => {
+          console.warn(e);
+          this.failed = true;
+          if (this.data) this.fallback();
+        });
+    } else if (this.scene && !this.raf) this.raf = requestAnimationFrame(this.frame);
+  }
+  frame = (now) => {
+    if (!this.data) return;
+    try {
+      if (!this.last || now - this.last >= 30) this.draw(now);
+      this.raf = requestAnimationFrame(this.frame);
+    } catch (e) {
+      console.warn(e);
+      this.failed = true;
+      this.fallback();
+    }
+  };
+  draw(now) {
+    const dt = this.last ? Math.min(0.12, (now - this.last) / 1000) : 0.016;
+    this.last = now;
+    const { data, seat } = this,
+      live = data.phase === 'flying';
+    const age = Math.max(0, (now - this.received) / 1000),
+      delta = live ? Math.min(0.35, age) : 0;
+    const t = (this.visualTime = Math.max(this.visualTime, data.time + delta));
+    for (const p of this.players) {
+      const target = p.slot === this.slot ? this.app.lane : p.target;
+      if (p.lane !== target) {
+        p.from = laneAt(p, t);
+        p.changedAt = live ? t : -1;
+        p.lane = target;
+      }
+      const rate = p.speed / speedAt(p.sample);
+      const estimate = p.sample + delta * rate;
+      if (live && age < 0.35) p.progress += Math.min(dt * rate, Math.max(0, estimate - p.progress));
+      p.progress = Math.min(goal, p.progress + (estimate - p.progress) * Math.min(1, dt * 15));
+      p.distance = metersAt(p.progress);
+      p.altitude = heightAt(p.sky, p.distance);
+      p.nextRow = this.course.findIndex((row) => row.at > p.progress);
+      if (p.nextRow < 0) p.nextRow = this.course.length;
+      const trail = this.course[p.nextRow]?.trail || [];
+      p.trailIndex = 0;
+      while (trail[p.trailIndex]?.at <= p.progress) p.trailIndex++;
+    }
+    const me = this.players[this.slot];
+    const countdown = Math.max(0, data.countdownLeft - age);
+    this.scene.update(
+      dt,
+      this.players,
+      this.course,
+      t,
+      data.phase,
+      (data.storms || []).map((s) => ({ ...s, sky: s.sky ?? undefined })),
+      countdown,
+      { slot: this.slot },
+    );
+    byId('race-meter').firstElementChild.style.transform = 'scaleX(' + me.distance / metersAt(goal) + ')';
+    const call = byId('race-call');
+    const row = this.course[me.nextRow];
+    const text =
+      age > 1.6
+        ? 'รอสัญญาณทีวี…'
+        : !live
+          ? String(Math.max(1, Math.ceil(countdown)))
+          : seat.finish != null
+            ? 'เข้าเส้นชัย!'
+            : seat.perfect && t < 1.15
+              ? 'PERFECT START!'
+              : t <= 0.65
+                ? 'GO!'
+                : seat.shock
+                  ? '⚡ ระวังสายฟ้า'
+                  : seat.gold
+                    ? 'OVERDRIVE ×2'
+                    : me.slowUntil > t
+                      ? 'ชนแล้ว!'
+                      : me.rocketUntil > t
+                        ? 'ROCKET!'
+                        : me.dashUntil > t
+                          ? 'DASH!'
+                          : row?.launch && -row.z - me.distance < 66
+                            ? '↑ ทางลอยฟ้า'
+                            : me.sky
+                              ? '★ ' + seat.stars + '/3'
+                              : seat.shield
+                                ? '🛡 มีโล่'
+                                : '';
+    if (call.textContent !== text) call.textContent = text;
+    call.classList.toggle('go', !live || t < 1.15);
+  }
+}

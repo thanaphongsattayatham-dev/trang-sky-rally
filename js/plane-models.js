@@ -463,6 +463,7 @@ export function createPaperPlaneMesh({
       if (group.userData.disposed) return;
       const customTex = new THREE.Texture(img);
       customTex.colorSpace = THREE.SRGBColorSpace;
+      customTex.anisotropy = 4;
       customTex.needsUpdate = true;
       if (!texture) material.map.dispose();
       material.map = customTex;
