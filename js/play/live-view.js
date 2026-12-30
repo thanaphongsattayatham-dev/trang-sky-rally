@@ -146,23 +146,34 @@ export class LiveView {
       );
       this.last = 0;
       this.visualTime = 0;
+      this._hud = {};
+      this._storms = [];
     }
     this.data = data;
     this.seat = seat;
     this.received = performance.now();
+    this._storms = (data.storms || []).map((s) => ({ ...s, sky: s.sky ?? undefined }));
     for (const s of data.seats) {
       const p = this.players[s.slot];
       restore(p, s, this.course);
       p.sample = s.pose.progress / 1000;
-      if (!this.last || p.finish !== null || Math.abs(p.sample - p.progress) > 0.55) p.progress = p.sample;
+      // ห้ามกระชาก progress ถอยหลังเมื่อแพ็กเก็ต Firebase มาช้า (snap เฉพาะเฟรมแรก/จบเกม/หลุดเกิน 2.2 วิ)
+      if (!this.last || p.finish !== null || Math.abs(p.sample - p.progress) > 2.2) {
+        p.progress = p.sample;
+      }
       p.target = s.lane;
     }
-    byId('race-place').textContent = '#' + seat.rank + ' / ' + data.seats.length;
-    byId('race-speed').textContent =
-      (data.phase === 'countdown' ? 0 : Math.round(seat.pose.speed * 0.36)) + ' km/h';
-    byId('race-name').textContent = seat.slot + 1 + '  ' + seat.name;
-    byId('race-points').textContent = seat.score.toLocaleString('en-US') + ' PT';
-    byId('race-time').textContent = data.remaining + ' วิ';
+    const setHud = (id, val) => {
+      if (this._hud[id] !== val) {
+        this._hud[id] = val;
+        byId(id).textContent = val;
+      }
+    };
+    setHud('race-place', '#' + seat.rank + ' / ' + data.seats.length);
+    setHud('race-speed', (data.phase === 'countdown' ? 0 : Math.round(seat.pose.speed * 0.36)) + ' km/h');
+    setHud('race-name', seat.slot + 1 + '  ' + seat.name);
+    setHud('race-points', seat.score.toLocaleString('en-US') + ' PT');
+    setHud('race-time', data.remaining + ' วิ');
     const item = this.app.el.use;
     item.hidden = false;
     if (data.phase === 'countdown') item.disabled = true;
@@ -201,13 +212,22 @@ export class LiveView {
     }
   };
   draw(now) {
-    const dt = this.last ? Math.min(0.12, (now - this.last) / 1000) : 0.016;
+    const dt = this.last ? Math.min(0.05, Math.max(0.001, (now - this.last) / 1000)) : 1 / 60;
     this.last = now;
     const { data, seat } = this,
       live = data.phase === 'flying';
     const age = Math.max(0, (now - this.received) / 1000),
-      delta = live ? Math.min(0.35, age) : 0;
-    const t = (this.visualTime = Math.max(this.visualTime, data.time + delta));
+      delta = live ? Math.min(0.65, age) : 0;
+    const targetTime = data.time + delta;
+    if (!this.visualTime || !live || Math.abs(targetTime - this.visualTime) > 1.8) {
+      this.visualTime = Math.max(this.visualTime, targetTime);
+    } else {
+      const tErr = targetTime - this.visualTime;
+      const tPace = tErr >= 0 ? Math.min(1.22, 1 + tErr * 1.8) : Math.max(0.82, 1 + tErr * 1.4);
+      this.visualTime += dt * tPace;
+    }
+    const t = this.visualTime;
+    const altAlpha = 1 - Math.exp(-dt * 14);
     for (const p of this.players) {
       const target = p.slot === this.slot ? this.app.lane : p.target;
       if (p.lane !== target) {
@@ -216,13 +236,22 @@ export class LiveView {
         p.lane = target;
       }
       const rate = p.speed / speedAt(p.sample);
-      const estimate = p.sample + delta * rate;
-      if (live && age < 0.35) p.progress += Math.min(dt * rate, Math.max(0, estimate - p.progress));
-      p.progress = Math.min(goal, p.progress + (estimate - p.progress) * Math.min(1, dt * 15));
+      const estimate = Math.min(goal, p.sample + delta * rate);
+      if (live && p.finish === null) {
+        // Monotonic Forward Dead-Reckoning: เดินหน้าลื่น 60 FPS ตลอด ไม่มีวันชักกลับหลัง!
+        const err = estimate - p.progress;
+        const pace = err >= 0 ? Math.min(1.38, 1 + err * 2.8) : Math.max(0.68, 1 + err * 1.9);
+        p.progress = Math.min(goal, p.progress + dt * rate * pace);
+      } else {
+        p.progress = Math.min(goal, p.progress + (estimate - p.progress) * Math.min(1, dt * 12));
+      }
       p.distance = metersAt(p.progress);
-      p.altitude = heightAt(p.sky, p.distance);
-      p.nextRow = this.course.findIndex((row) => row.at > p.progress);
-      if (p.nextRow < 0) p.nextRow = this.course.length;
+      const targetAlt = heightAt(p.sky, p.distance);
+      p.altitude = p.altitude == null ? targetAlt : p.altitude + (targetAlt - p.altitude) * altAlpha;
+      if (p.nextRow == null || p.nextRow > this.course.length || (p.nextRow > 0 && this.course[p.nextRow - 1].at > p.progress)) {
+        p.nextRow = 0;
+      }
+      while (p.nextRow < this.course.length && this.course[p.nextRow].at <= p.progress) p.nextRow++;
       const trail = this.course[p.nextRow]?.trail || [];
       p.trailIndex = 0;
       while (trail[p.trailIndex]?.at <= p.progress) p.trailIndex++;
@@ -235,7 +264,7 @@ export class LiveView {
       this.course,
       t,
       data.phase,
-      (data.storms || []).map((s) => ({ ...s, sky: s.sky ?? undefined })),
+      this._storms,
       countdown,
       { slot: this.slot },
     );
