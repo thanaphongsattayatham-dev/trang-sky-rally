@@ -55,6 +55,38 @@ export class LiveView {
       'dragstart',
     ])
       this.box.addEventListener(type, block, { passive: false });
+
+    // ป้องกัน iOS Safari / Android Chrome ซูมเข้าเมื่อแตะปุ่มเลี้ยวรัวๆ (tap tap) โดยเฉพาะตอนปุ่มเพิ่ง disabled!
+    const blockGlobalZoom = (e) => {
+      if (e.cancelable) e.preventDefault();
+    };
+    for (const type of ['gesturestart', 'gesturechange', 'gestureend']) {
+      document.addEventListener(type, blockGlobalZoom, { passive: false });
+    }
+    document.addEventListener(
+      'touchstart',
+      (e) => {
+        if (e.touches && e.touches.length > 1 && !e.target?.closest?.('#live-steer-box button') && e.cancelable) {
+          e.preventDefault();
+        }
+      },
+      { passive: false },
+    );
+    let lastTouchEndAt = 0;
+    this.box.addEventListener(
+      'touchend',
+      (e) => {
+        if (!this.box.classList.contains('is-pilot') || !e.cancelable) return;
+        const now = performance.now();
+        const isClickOnlyBtn = Boolean(e.target?.closest?.('#switch-tv, #race-quality, #btn-status-cancel'));
+        // ปุ่มเลี้ยว/บูสต์/ไอเทมทำงานบน pointerdown อยู่แล้ว -> ยกเลิก touchend เสมอเพื่อกัน double-tap zoom 100%
+        if (!isClickOnlyBtn || now - lastTouchEndAt < 380) {
+          e.preventDefault();
+        }
+        lastTouchEndAt = now;
+      },
+      { passive: false },
+    );
     const reset = () => this.box.querySelectorAll('.pressed').forEach((b) => b.classList.remove('pressed'));
     this.box.addEventListener('pointerdown', (e) => {
       const b = e.target.closest('button:enabled');
