@@ -971,3 +971,145 @@ body {
 [data-phase='joining'] .pilot strong {
   font-size: 1.3cqw;
 }
+
+.screen .kit {
+  right: 0.75cqw;
+  top: 3.7cqw;
+  display: flex;
+  gap: 0.3cqw;
+  align-items: center;
+  font:
+    bold 1.2cqw/1.5 Prompt,
+    sans-serif;
+}
+.kit .chain,
+.kit .armor {
+  background: #081937;
+  color: #ffe045;
+  letter-spacing: 0.09cqw;
+  padding: 0 0.46cqw;
+  border-radius: 0.45cqw;
+}
+.kit .armor {
+  background: #6325a0;
+  color: white;
+  border: 0.12cqw solid #eacaff;
+}
+.legend .armor {
+  background: #7133ab;
+  color: #fff;
+  border: solid 0.18cqw #e2bcff;
+  border-radius: 0.48cqw;
+}
+.screen .kit .chain {
+  letter-spacing: 0;
+  font-family: Prompt, sans-serif;
+  font-weight: 800;
+}
+
+/* Show driver decisions outside the approach to the next gate. */
+.screen .energy,
+.screen .gap {
+  left: 0.54cqw;
+  top: 4.6cqw;
+  min-width: 7.1cqw;
+  border-radius: 0.44cqw;
+  padding: 0.06cqw 0.52cqw;
+  font:
+    800 1.13cqw/1.58 Prompt,
+    sans-serif;
+  text-align: center;
+  background: #091836e8;
+  color: white;
+}
+.screen .energy {
+  overflow: hidden;
+  border: 0.11cqw solid #68f7e8;
+  background: linear-gradient(105deg, #046981 var(--energy), #091836f0 var(--energy));
+}
+.screen .gap {
+  top: 6.95cqw;
+  font-size: 1.02cqw;
+}
+.screen .gap:empty,
+.screen .energy:empty {
+  display: none;
+}
+.screen.full .energy {
+  background: #ffe746;
+  border-color: white;
+  color: #081730;
+  box-shadow: 0 0 0.9cqw #fff580;
+}
+.screen.draft .energy,
+.screen.dash .energy {
+  color: #85ffed;
+  box-shadow: 0 0 0.7cqw #3effee;
+}
+.screen.dash {
+  box-shadow:
+    inset 0 0 3.8cqw #23faff,
+    inset 0 0 0.6cqw #fff;
+}
+.screen.dash::before {
+  animation-duration: 0.25s;
+}
+.screen.dash output {
+  color: #adfffc;
+}
+
+.screen .gap.incoming {
+  background: #150d2a;
+  box-shadow: 0 0 0.7cqw #ff9454;
+  border: 0.13cqw solid #ffe15d;
+}
+
+.screen .gold-meter,
+.screen .tool-slot {
+  top: 6cqw;
+  right: 0.75cqw;
+  min-width: 5.2cqw;
+  text-align: center;
+  padding: 0.04cqw 0.45cqw;
+  border-radius: 0.42cqw;
+  color: #fff7ac;
+  font:
+    800 1.04cqw/1.5 Prompt,
+    sans-serif;
+  background: linear-gradient(95deg, #95520a var(--chain), #091835 var(--chain));
+  border: 0.1cqw solid #ffce43;
+}
+.screen .tool-slot {
+  top: 8.05cqw;
+  background: #6319a9;
+  color: #fff;
+  border-color: #f8b3ff;
+}
+.screen .tool-slot:empty,
+.screen .gold-meter:empty {
+  display: none;
+}
+.screen.showdown {
+  box-shadow: inset 0 0 2.7cqw #ff3a62;
+}
+.screen.golden {
+  box-shadow:
+    inset 0 0 4.2cqw #ffad0b,
+    inset 0 0 0.7cqw #fff8a2;
+}
+.screen.golden output,
+.screen.golden .gold-meter {
+  color: #fff470;
+}
+.finish {
+  width: 62%;
+}
+.finish small {
+  white-space: nowrap;
+}
+
+#photo {
+  width: 100%;
+  margin-top: 0.45cqw;
+  border-radius: 0.85cqw;
+}

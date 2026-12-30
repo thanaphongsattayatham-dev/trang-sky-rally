@@ -1,9 +1,11 @@
+import { ITEMS, EVENTS, GOLD_GOAL } from './arcade.js';
 /**
  * TV DOM HUD Manager + Offline Local QR Code Renderer + Staff Admin Bar
  * - ใช้ textContent เสมอเมื่อแสดงชื่อผู้เล่นเพื่อป้องกัน XSS
  * - สร้าง QR Code จริงแบบ Local (ISO/IEC 18004 Byte Mode V1–V6) ไม่พึ่ง API ภายนอก
  */
 
+import { rivalCue } from './race-skills.js';
 import { cameraPilots, viewport, metersAt } from './tv-physics.js';
 import { CONFIG } from '../config.js';
 import { formatNumber, getQueryParam } from '../utils.js';
@@ -476,7 +478,7 @@ export class TVUI {
         height: h * 100 + '%',
       });
       panel.innerHTML =
-        '<b></b><span></span><strong></strong><em></em><small></small><i></i><output></output><u></u>';
+        '<b></b><span></span><strong></strong><em></em><small></small><i></i><output></output><u></u><div class="kit"><div class="armor">โล่</div><div class="chain"></div></div><div class="energy"></div><div class="gap"></div><div class="gold-meter"></div><div class="tool-slot"></div>';
       panel.slotIndex = p.slot;
       panel.children[0].textContent = p.slot + 1;
       panel.children[1].textContent = p.name;
@@ -496,14 +498,84 @@ export class TVUI {
     byId('progress').style.transform = 'scaleX(' + time / rules.raceDurationSec + ')';
     for (const card of this.cards) {
       const p = r.players[card.slotIndex];
-      const [, , rank, speed, distance, bar, flag, points] = card.children;
-      const boost = p.turboUntil > time;
+      const [, , rank, speed, distance, bar, flag, points, kit, energy, gap, meter, tool] = card.children;
+      const dash = p.dashUntil > time;
+      const boost = dash || p.turboUntil > time;
       const hit = p.slowUntil > time;
       const done = p.finish !== null;
       const label = (el, value) => {
         if (el.textContent !== value) el.textContent = value;
       };
       label(rank, '#' + p.rank);
+      const golden = p.goldUntil > time && !done;
+      const eventRow = r.course[p.nextRow];
+      const warning = eventRow?.event && -eventRow.z - p.distance < 105;
+      const final = p.progress >= 43 && !done;
+      const lead = Math.max(...r.players.map((q) => q.distance));
+      card.classList.toggle('golden', golden);
+      card.classList.toggle('showdown', final);
+      const key = p.bot ? '' : !r.practice ? 'ใช้' : r.players.length === 2 && p.slot ? '↓ ' : 'E ';
+      label(
+        tool,
+        done
+          ? ''
+          : p.item
+            ? key + ITEMS[p.item]
+            : p.magnetUntil > time
+              ? 'แม่เหล็ก'
+              : p.barrierUntil > time
+                ? 'เกราะ'
+                : p.rocketUntil > time
+                  ? 'จรวด'
+                  : '',
+      );
+      label(
+        meter,
+        done ? '' : golden ? '×2 ' + (p.goldUntil - time).toFixed(1) : '◎ ' + p.chain + '/' + GOLD_GOAL,
+      );
+      meter.style.setProperty('--chain', (golden ? (p.goldUntil - time) / 3 : p.chain / GOLD_GOAL) * 100 + '%');
+      const ready = p.energy === 100 && !done && !dash;
+      const drafting = p.draftSlot >= 0 && !done;
+      const tip = p.bot
+        ? 'พร้อมพุ่ง'
+        : !r.practice
+          ? 'กดพุ่ง!'
+          : r.players.length === 2
+            ? p.slot
+              ? '↑ พุ่ง!'
+              : 'W พุ่ง!'
+            : 'SPACE พุ่ง!';
+      label(
+        energy,
+        done
+          ? ''
+          : dash
+            ? 'ทะลุได้!'
+            : ready
+              ? tip
+              : (drafting ? 'จี้ท้าย ' : p.finalSprint ? '×2 ' : 'ϟ ') + p.energy + '%',
+      );
+      energy.style.setProperty('--energy', p.energy + '%');
+      card.classList.toggle('full', ready);
+      card.classList.toggle('dash', dash && !done);
+      card.classList.toggle('draft', drafting);
+      const cue = rivalCue(r.players, p, time);
+      gap.classList.toggle('incoming', !!cue?.warning);
+      label(
+        gap,
+        !cue
+          ? ''
+          : cue.warning
+            ? '⚡ ' + (cue.slot + 1) + ' ไล่จี้!'
+            : (cue.leading ? 'นำ ' : 'ตาม ') + (cue.slot + 1) + ' • ' + cue.gap + ' ม.',
+      );
+      if (cue) gap.style.color = rules.pilots[cue.slot].color;
+      if (final && !cue?.warning && p.rank !== 1) {
+        label(gap, 'ตามที่ 1 • ' + Math.ceil(lead - p.distance) + ' ม.');
+        gap.style.color = '#ffdf6c';
+      }
+      kit.firstElementChild.hidden = !p.shield;
+      label(kit.lastElementChild, p.sky ? '★ ' + p.stars + '/3' : 'ห่วงใหญ่ ' + p.combo + '/3');
       label(speed, Math.round(p.speed * 3.6) + ' km/h');
       label(distance, Math.floor(p.distance) + ' / ' + goal + ' m');
       label(points, formatNumber(p.score) + ' PT');
@@ -515,31 +587,47 @@ export class TVUI {
       card.classList.toggle('turbo', boost && !done);
       card.classList.toggle('crash', hit && !done);
       card.classList.toggle('won', done);
-      label(
-        flag,
-        done
-          ? 'FINISH  ' + p.finish.toFixed(2) + ' s'
-          : hit
-            ? 'ชน! ช้าลง'
-            : p.burstUntil > time
-              ? '⚡ 2× SPEED!'
-              : card.passed > time
-                ? 'แซงแล้ว!'
-                : boost
-                  ? p.combo >= 3
-                    ? 'COMBO ×' + p.combo + '  ⚡'
-                    : 'ϟ BOOST!'
-                  : p.progress >= rules.raceDurationSec - 4
-                    ? 'FINAL DASH'
-                    : p.feedback && time - p.feedback.at < 0.6
-                      ? '+' + p.feedback.points
-                      : '',
-      );
+      const fx = p.feedback;
+      const fresh = fx && time - fx.at < 0.74;
+      let text = '';
+      if (done) text = 'FINISH  ' + p.finish.toFixed(3) + ' s';
+      else if (p.shockAt)
+        text = golden || p.shield || dash || p.barrierUntil > time ? 'กันช็อตได้!' : '⚡ ระวังช็อต!';
+      else if (p.effect && time - p.effect.at < 0.7) text = p.effect.text;
+      else if (warning) text = EVENTS[eventRow.event] + '!';
+      else if (eventRow?.shortcut != null) text = '➤ ทางด่วน!';
+      else if (golden) text = 'OVERDRIVE ×2';
+      else if (final && p.progress < 45.5) text = 'FINAL SHOWDOWN';
+      else if (fresh && fx.type === 'jackpot') text = '★ ครบ 3! พลังเต็ม';
+      else if (p.skill && time - p.skill.at < 0.72 && p.skill.type !== 'dash') {
+        text = { dodge: 'ฉิวเฉียด +100', pass: 'แซง! +150', break: 'ทะลุ! +150' }[p.skill.type];
+      } else if (hit) text = 'ชน! ช้าลง';
+      else if (p.sky && p.stars < 3 && p.distance < p.sky.down) text = 'เก็บดาว ' + p.stars + '/3';
+      else if (r.course[p.nextRow]?.launch && -r.course[p.nextRow].z - p.distance < 66)
+        text = '⇈ ขึ้นฟ้าล่าดาว';
+      else if (dash) text = '⚡ DASH';
+      else if (fresh && fx.type === 'smash') text = 'โล่พุ่ง! +200';
+      else if (fresh && fx.type === 'shield') text = 'มีโล่! ชนได้ 1 ครั้ง';
+      else if (fresh && fx.type === 'super') text = 'SUPER ×3  +' + fx.points;
+      else if (fresh && fx.type === 'boost') text = 'ϟ BOOST!';
+      else if (card.passed > time) text = 'แซงแล้ว!';
+      else if (fresh && fx.type === 'ring') text = p.combo === 2 ? 'อีก 1 ห่วง!' : '+' + fx.points;
+      else if (p.finalSprint) text = ready ? 'โค้งสุดท้าย!' : 'ชาร์จ ×2';
+      if (final && !text) {
+        text = p.rank === 1 ? 'นำอยู่!' : 'ไล่ให้ทัน!';
+      }
+      label(flag, text);
     }
   }
 
   render(r, state) {
     const { phase, remaining, seats, round, results, queue } = state;
+    const vsAce = r.players.some((p) => p.ace);
+    const controls = vsAce
+      ? 'เอซ #2 • Space พุ่ง • E ไอเทม'
+      : r.players.length === 2
+        ? 'A D • W พุ่ง E ใช้ / ← → • ↑ พุ่ง ↓ ใช้'
+        : '← → เลี้ยว • Space พุ่ง • E ไอเทม';
     const changed = byId('stage').dataset.phase !== phase || this.round !== round;
     this.round = round;
     byId('stage').dataset.phase = phase;
@@ -551,7 +639,7 @@ export class TVUI {
     byId('location').textContent =
       phase === 'clear'
         ? 'วันเด็ก • ท่าอากาศยานตรัง'
-        : (r.practice ? 'ซ้อม • ← → ลำที่ 1' : 'รอบ ' + round) + '  /  ' + biome.name;
+        : (r.practice ? controls : 'รอบ ' + round) + '  /  ' + biome.name;
     const split = phase === 'countdown' || phase === 'flying';
     byId('stage').classList.toggle('split', split);
     if (phase === 'clear') {
@@ -560,7 +648,16 @@ export class TVUI {
     }
     if (phase === 'summary') {
       if (changed) {
-        byId('round-label').textContent = r.practice ? 'รอบซ้อม' : 'TRANG SKY RALLY   /   รอบ ' + round;
+        const margin =
+          results[1]?.finish != null ? Math.round((results[1].finish - results[0].finish) * 1000) : Infinity;
+        byId('round-label').textContent =
+          margin === 0
+            ? 'เข้าเส้นชัยพร้อมกัน!'
+            : margin <= 500
+              ? 'เฉือนกันแค่ ' + (margin / 1000).toFixed(3) + ' วิ!'
+              : r.practice
+                ? 'รอบซ้อม'
+                : 'TRANG SKY RALLY   /   รอบ ' + round;
         byId('results').replaceChildren(
           ...results.map((p) => {
             const row = coloredRow(p.slot, 'line');
@@ -569,10 +666,7 @@ export class TVUI {
             row.children[1].textContent = p.slot + 1;
             row.children[2].textContent = p.name;
             row.children[3].textContent =
-              (p.finish != null ? p.finish.toFixed(3) + ' วิ' : p.distance + ' ม.') +
-              '  ·  ' +
-              p.boosts +
-              ' BOOST';
+              (p.finish != null ? p.finish.toFixed(3) + ' วิ' : p.distance + ' ม.') + '  ·  ' + p.award;
             row.children[4].textContent = formatNumber(p.score);
             return row;
           }),
@@ -584,8 +678,11 @@ export class TVUI {
     if (split) {
       const views = cameraPilots(r.players);
       byId('location').textContent = r.practice
-        ? 'ซ้อม • ← → ลำที่ 1'
-        : 'รอบ ' + round + '  /  ' + (views.length === 1 ? 'คุณ + บอต 3 ลำ' : views.length + ' นักบิน');
+        ? controls
+        : 'รอบ ' +
+          round +
+          '  /  ' +
+          (views.length === 1 ? (vsAce ? 'ท้ากัปตันเอซ #2' : 'คุณ + บอต 3 ลำ') : views.length + ' นักบิน');
       byId('timer').textContent = remaining;
       if (phase === 'countdown') byId('progress').style.transform = 'scaleX(0)';
       byId('timer-label').textContent =
@@ -601,6 +698,10 @@ export class TVUI {
     byId('count').textContent = 'พร้อมบิน ' + seats.length + ' / ' + rules.maxActivePlanes + ' คน';
     byId('timer').textContent = remaining;
     byId('timer-label').textContent = 'วินาทีก่อนปิดรับ';
+    byId('lobby-tip').textContent =
+      seats.length === 1 && seats[0].challenge
+        ? 'ถ้ายังเล่นคนเดียว จะได้ท้ากัปตันเอซ!'
+        : 'ครบ 4 คน เริ่มทันที • มาคนเดียวมีบอตแข่งด้วย';
     if (changed || this.readyCount !== seats.length) {
       this.readyCount = seats.length;
       const slots = rules.pilots.map((_, i) => {

@@ -15,24 +15,9 @@ import {
 } from '../plane-models.js';
 
 export const FOLD_STEPS = [
-  {
-    step: 0,
-    title: 'ขั้นที่ 1/3: พับครึ่งรีดรอยกลาง',
-    hint: 'ปัดนิ้วไปทางซ้าย หรือแตะปุ่มพับด้านล่าง',
-    arrow: '👈',
-  },
-  {
-    step: 1,
-    title: 'ขั้นที่ 2/3: พับมุมบนเป็นหัวจรวด',
-    hint: 'ปัดนิ้วลงเข้าตรงกลาง เพื่อให้หัวจรวดแหลมคม',
-    arrow: '👇',
-  },
-  {
-    step: 2,
-    title: 'ขั้นที่ 3/3: พับปีก & ขึ้นรูปตามแบบที่เลือก!',
-    hint: 'ปัดขึ้น (หรือแตะปุ่ม) เพื่อกางปีกเป็นจรวด 3D!',
-    arrow: '✨',
-  },
+  { title: 'พับครึ่งตามรอยกลาง', hint: 'ปัดกระดาษไปทางซ้าย' },
+  { title: 'พับมุมเข้าหากัน', hint: 'ปัดลงเพื่อทำหัวเครื่องบิน' },
+  { title: 'กางปีกทั้งสองข้าง', hint: 'ปัดขึ้นเพื่อกางปีก' },
 ];
 
 const TEX_SIZE = 512;
@@ -89,6 +74,9 @@ export class PaperFold3D {
     this._ndc = new THREE.Vector2();
     this._lastPaintUv = null;
     this._time = 0;
+    this._projected = new THREE.Vector3();
+    this._viewProjection = new THREE.Matrix4();
+    this._reduceMotion=window.matchMedia('(prefers-reduced-motion: reduce)').matches;
     this._paused = false;
     this._sparkles = [];
 
@@ -134,19 +122,6 @@ export class PaperFold3D {
     rim.position.set(-5, 3, -4);
     this.scene.add(rim);
 
-    // Subtle glowing pedestal ring
-    const ringGeo = new THREE.RingGeometry(1.55, 1.72, 48);
-    const ringMat = new THREE.MeshBasicMaterial({
-      color: 0x38bdf8,
-      transparent: true,
-      opacity: 0.28,
-      side: THREE.DoubleSide,
-    });
-    this._pedestalRing = new THREE.Mesh(ringGeo, ringMat);
-    this._pedestalRing.rotation.x = -Math.PI / 2;
-    this._pedestalRing.position.y = -0.95;
-    this.scene.add(this._pedestalRing);
-
     this._planeRoot = new THREE.Group();
     this.scene.add(this._planeRoot);
   }
@@ -166,51 +141,40 @@ export class PaperFold3D {
       side: THREE.DoubleSide,
     });
     const backTintMat = new THREE.MeshStandardMaterial({
-      color: 0xe2e8f0,
+      color: 0xa0d7ff,
       roughness: 0.72,
       side: THREE.DoubleSide,
     });
 
-    // Left Half pivot (x = 0)
-    this._leftPivot = new THREE.Group();
-    const leftMesh = new THREE.Mesh(new THREE.PlaneGeometry(1.15, 2.6), paperMat);
-    leftMesh.position.set(-0.575, 0, 0);
-    this._leftPivot.add(leftMesh);
-
-    // Right Half pivot (x = 0)
-    this._rightPivot = new THREE.Group();
-    const rightMesh = new THREE.Mesh(new THREE.PlaneGeometry(1.15, 2.6), paperMat);
-    rightMesh.position.set(0.575, 0, 0);
-    this._rightPivot.add(rightMesh);
-
-    // Corner flaps (Step 2 visual fold-in triangles)
-    const triLGeo = new THREE.BufferGeometry();
-    triLGeo.setAttribute('position', new THREE.Float32BufferAttribute([
-      0, 0, 0,
-      -1.15, 0, 0,
-      0, -1.15, 0,
-    ], 3));
-    triLGeo.computeVertexNormals();
-    this._cornerLeft = new THREE.Group();
-    this._cornerLeft.position.set(0, 1.3, 0.015);
-    const triLMesh = new THREE.Mesh(triLGeo, backTintMat);
-    this._cornerLeft.add(triLMesh);
-
-    const triRGeo = new THREE.BufferGeometry();
-    triRGeo.setAttribute('position', new THREE.Float32BufferAttribute([
-      0, 0, 0,
-      0, -1.15, 0,
-      1.15, 0, 0,
-    ], 3));
-    triRGeo.computeVertexNormals();
-    this._cornerRight = new THREE.Group();
-    this._cornerRight.position.set(0, 1.3, 0.015);
-    const triRMesh = new THREE.Mesh(triRGeo, backTintMat);
-    this._cornerRight.add(triRMesh);
+    // Each corner is a separate triangle hinged along its diagonal crease.
+    const half = side => {
+      const root = new THREE.Group();
+      const x = side * 1.15;
+      const polygon = new THREE.Shape();
+      polygon.moveTo(0, -1.3);
+      polygon.lineTo(x, -1.3);
+      polygon.lineTo(x, .15);
+      polygon.lineTo(0, 1.3);
+      polygon.closePath();
+      root.add(new THREE.Mesh(new THREE.ShapeGeometry(polygon), paperMat));
+      const flap = new THREE.Group();
+      const triangle = new THREE.Shape();
+      triangle.moveTo(0, 0);
+      triangle.lineTo(x, 0);
+      triangle.lineTo(x, -1.15);
+      triangle.closePath();
+      flap.position.y = 1.3;
+      flap.userData.axis = new THREE.Vector3(side, -1, 0).normalize();
+      flap.add(new THREE.Mesh(new THREE.ShapeGeometry(triangle), backTintMat));
+      root.add(flap);
+      return [root, flap];
+    };
+    [this._leftPivot, this._cornerLeft] = half(-1);
+    [this._rightPivot, this._cornerRight] = half(1);
 
     // Glowing Orange Dashed Crease Guides
     const creaseMat = new THREE.LineDashedMaterial({
-      color: 0xff6b2b,
+      color: 0xff7100,depthTest:false,transparent:true,
       dashSize: 0.14,
       gapSize: 0.08,
     });
@@ -220,7 +184,7 @@ export class PaperFold3D {
         new THREE.Vector3(p2[0], p2[1], 0.04),
       ]);
       const l = new THREE.Line(g, creaseMat);
-      l.computeLineDistances();
+      l.computeLineDistances();l.renderOrder=3;
       return l;
     };
 
@@ -228,18 +192,17 @@ export class PaperFold3D {
     this._creaseStep1 = new THREE.Group();
     this._creaseStep1.add(makeLine([0, 1.3], [-1.15, 0.15]), makeLine([0, 1.3], [1.15, 0.15]));
     this._creaseStep2 = new THREE.Group();
-    this._creaseStep2.add(makeLine([-0.32, 1.3], [-0.42, -1.3]), makeLine([0.32, 1.3], [0.42, -1.3]));
+    this._creaseStep2.add(makeLine([-0.32, 0.96], [-0.42, -1.3]), makeLine([0.32, .96], [0.42, -1.3]));
 
     this._paperGroup.add(
       this._leftPivot,
       this._rightPivot,
-      this._cornerLeft,
-      this._cornerRight,
       this._creaseStep0,
       this._creaseStep1,
       this._creaseStep2
     );
-    this._paperGroup.rotation.x = -0.35;
+    this._paperGroup.rotation.x = -0.39;
+    paperMat.emissive.set(0x929ba9);backTintMat.emissive.set(0x36587c);
   }
 
   _initSparkles() {
@@ -303,7 +266,40 @@ export class PaperFold3D {
      Public Studio Controls
      ======================================================================== */
 
+  // Reuse the studio renderer for stills. The six buttons do not need six WebGL contexts.
+  portrait(canvas, modelId, colorId, custom = false) {
+    const scene = new THREE.Scene();
+    this.scene.children.filter(child=>child.isLight).forEach(light=>scene.add(light.clone()));
+    const mesh=createPaperPlaneMesh({modelId,colorId,texture:custom?this._planeTexture:null,castShadow:false});
+    scene.add(mesh);
+    mesh.rotation.set(.59,-.84,-.12,'YXZ');
+    const bounds=new THREE.Box3().setFromObject(mesh,true);
+    const center=bounds.getCenter(new THREE.Vector3());
+    mesh.position.sub(center);
+    const size=bounds.getSize(new THREE.Vector3());
+    const ratio=canvas.width/canvas.height;
+    const half=Math.max(size.y,size.x/ratio)*.53;
+    const camera=new THREE.OrthographicCamera(-half*ratio,half*ratio,half,-half,.1,40);
+    camera.position.z=9;
+    const renderer=this.renderer;
+    const oldSize=renderer.getSize(new THREE.Vector2());
+    const dpr=renderer.getPixelRatio();
+    try{
+      renderer.setSize(canvas.width/dpr,canvas.height/dpr,false);
+      renderer.render(scene,camera);
+      const ctx=canvas.getContext('2d');
+      ctx.clearRect(0,0,canvas.width,canvas.height);
+      ctx.drawImage(this.canvas,0,0,canvas.width,canvas.height);
+    } finally {
+      renderer.setSize(oldSize.x,oldSize.y,false);
+      const {material,edgesGeo,edgesMat}=mesh.userData;
+      if(!custom)material.map.dispose();
+      material.dispose();edgesGeo.dispose();edgesMat.dispose();
+    }
+  }
+
   setMode(mode) {
+    if(mode!=='fold')this._cancelFolding();
     this.mode = mode;
     this._isLaunching = false;
     this._launchAnim = 0;
@@ -311,10 +307,10 @@ export class PaperFold3D {
     const showPaper = mode === 'fold' && this.foldStep < 3;
     this._paperGroup.visible = showPaper;
     this._planeRoot.visible = !showPaper;
-    this._pedestalRing.visible = !showPaper;
+
 
     if (mode === 'select') {
-      this._orbitPitch = 0.34;
+      this._orbitPitch = .28;this._orbitYaw=-.9;
     } else if (mode === 'decorate') {
       this._orbitPitch = 0.65;
       this._orbitYaw = 0.0;
@@ -329,6 +325,7 @@ export class PaperFold3D {
     if (this.modelId === modelId) return;
     this.modelId = modelId;
     this._rebuildPlaneModel();
+    this._orbitYaw=-.9;
     this._popAnim = 1.0;
   }
 
@@ -364,7 +361,14 @@ export class PaperFold3D {
     this._composeTexture();
   }
 
+  _cancelFolding(){
+    clearTimeout(this._autoTimer);
+    clearTimeout(this._revealTimer);
+    this._isAutoFolding=false;
+  }
+
   resetFold() {
+    this._cancelFolding();
     this.foldStep = 0;
     this._isAutoFolding = false;
     this._foldAngles = [0, 0, 0];
@@ -372,9 +376,10 @@ export class PaperFold3D {
     if (this.mode === 'fold') {
       this._paperGroup.visible = true;
       this._planeRoot.visible = false;
-      this._pedestalRing.visible = false;
+
     }
     this._updateCreaseVisibility();
+    this.resize();
     this.onFoldStepChange?.(0, false);
   }
 
@@ -388,10 +393,10 @@ export class PaperFold3D {
 
     if (this.foldStep >= 3) {
       // โชว์โมเดล 3D รุ่นที่เลือกเด้งขึ้นมาพร้อมประกายดาว!
-      setTimeout(() => {
+      this._revealTimer=setTimeout(() => {
         this._paperGroup.visible = false;
         this._planeRoot.visible = true;
-        this._pedestalRing.visible = true;
+        this.resize();
         this._popAnim = 1.0;
         this._orbitYaw = 0.45;
         this._orbitPitch = 0.35;
@@ -413,7 +418,7 @@ export class PaperFold3D {
       }
       this.foldCurrentStep();
       if (this.foldStep < 3) {
-        setTimeout(stepNext, 420);
+        this._autoTimer=setTimeout(stepNext, 520);
       } else {
         this._isAutoFolding = false;
       }
@@ -480,7 +485,7 @@ export class PaperFold3D {
       if (this.mode === 'fold' && this.foldStep < 3) {
         this._dragAccum += Math.hypot(dx, dy);
         if (this._dragAccum > 42) {
-          this._dragAccum = 0;
+          this._pointerDown=false;
           this.foldCurrentStep();
         }
         return;
@@ -567,18 +572,43 @@ export class PaperFold3D {
   resize() {
     const parent = this.canvas.parentElement;
     if (!parent) return;
-    const rect = parent.getBoundingClientRect();
+    const rect = this.canvas.getBoundingClientRect();
     const w = Math.max(1, rect.width);
     const h = Math.max(1, rect.height);
     this.renderer.setSize(w, h, false);
     this.camera.aspect = w / h;
     // Leave room for the widest wings even on narrow portrait screens.
-    this.camera.zoom = Math.min(1, this.camera.aspect * .78);
+    const fit=this.mode==='fold' && this._paperGroup.visible;
+    this.camera.zoom=fit ? Math.min(1.36,this.camera.aspect*1.34) : Math.min(.92,this.camera.aspect*(this.mode==='select'?.63:.76));
     this.camera.updateProjectionMatrix();
   }
 
   setPaused(flag) {
     this._paused = Boolean(flag);
+  }
+
+  // Frame the projected silhouette, not the aircraft origin. Some designs have
+  // swept wings far behind the nose. Keep both arrow buttons unobstructed.
+  _framePreview(){
+    const mesh=this._planeMeshGroup.userData.bodyMesh;
+    const pos=mesh.geometry.attributes.position;
+    const cam=this.camera;
+    mesh.updateWorldMatrix(true,false);
+    cam.updateMatrixWorld();
+    cam.updateProjectionMatrix();
+    const projection=this._viewProjection.multiplyMatrices(cam.projectionMatrix,cam.matrixWorldInverse).multiply(mesh.matrixWorld);
+    let left=Infinity,right=-Infinity,top=-Infinity,bottom=Infinity;
+    for(let i=0;i<pos.count;i++){
+      const pt=this._projected.fromBufferAttribute(pos,i).applyMatrix4(projection);
+      left=Math.min(left,pt.x);right=Math.max(right,pt.x);
+      top=Math.max(top,pt.y);bottom=Math.min(bottom,pt.y);
+    }
+    const factor=Math.min(1.29/(right-left),1.4/(top-bottom),1.85)*(1+.045*Math.sin(this._popAnim*Math.PI));
+    const m=cam.projectionMatrix.elements;
+    m[0]*=factor;m[5]*=factor;
+    m[8]=(left+right)*factor/2;
+    m[9]=(top+bottom)*factor/2-.025*Math.sin(this._time*2);
+    cam.projectionMatrixInverse.copy(cam.projectionMatrix).invert();
   }
 
   _startLoop() {
@@ -593,6 +623,7 @@ export class PaperFold3D {
       last = now;
       this._time += dt;
       this._update(dt);
+      if(this.mode==='select')this._framePreview();
       this.renderer.render(this.scene, this.camera);
     };
     requestAnimationFrame(tick);
@@ -608,14 +639,12 @@ export class PaperFold3D {
       const f1 = this._foldAngles[1];
       const f2 = this._foldAngles[2];
       // Step 1: fold crease inward slightly & pop back open with V-crease
-      const halfAngle = Math.sin(f0 * Math.PI * 0.72) * 0.85 + f2 * 0.65;
+      const halfAngle = Math.sin(f0 * Math.PI) * 1.16 + f2 * 1.05;
       this._leftPivot.rotation.y = halfAngle;
       this._rightPivot.rotation.y = -halfAngle;
       // Step 2: top corners fold sharply toward center
-      this._cornerLeft.rotation.z = -f1 * 0.78;
-      this._cornerRight.rotation.z = f1 * 0.78;
-      this._cornerLeft.rotation.y = f1 * 0.55;
-      this._cornerRight.rotation.y = -f1 * 0.55;
+      this._cornerLeft.setRotationFromAxisAngle(this._cornerLeft.userData.axis, -f1 * 3.12);
+      this._cornerRight.setRotationFromAxisAngle(this._cornerRight.userData.axis, f1 * 3.12);
       // Gentle float
       this._paperGroup.position.y = Math.sin(this._time * 2.2) * 0.06;
       this._paperGroup.rotation.z = Math.sin(this._time * 1.4) * 0.03;
@@ -623,8 +652,8 @@ export class PaperFold3D {
 
     // 2. Animate 3D plane showcase / launch
     if (this._planeRoot.visible) {
-      if (this.mode === 'select' && !this._pointerDown) {
-        this._orbitYaw += dt * 0.65;
+      if (this.mode === 'select' && !this._pointerDown && !this._reduceMotion) {
+        this._orbitYaw += Math.cos(this._time * .83)*.13*dt;
       }
 
       if (this._popAnim > 0) {

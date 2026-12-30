@@ -9,7 +9,27 @@
   <link rel="stylesheet" href="./css/play.css" />
 </head>
 <body class="play-body">
-  <main class="play-shell">
+  <svg class="studio-symbols" width="0" height="0" aria-hidden="true">
+    <defs>
+      <path id="chev" d="m9 5 7 7-7 7"/>
+      <path id="person" d="M4 21v-2a6 6 0 0 1 6-6h4a6 6 0 0 1 6 6v2M16 7a4 4 0 1 1-8 0 4 4 0 1 1 8 0"/>
+      <path id="pencil" d="M4 15 16 3 21 8 9 20 3 21 4 15M13 6l5 5"/>
+      <path id="cup" d="M6 3h12v6c0 9-12 9-12 0ZM6 5H2q0 7 5 7m11-7h4q0 7-5 7m-5 4v5m-5 0h10"/>
+      <path id="save" d="M12 3v12m-5-5 5 5 5-5M3 15v5h18v-5"/>
+      <path id="retry" d="M4 11a8 8 0 1 1 2 7M4 4v7h7"/>
+      <path id="bolt" d="M14 1 4 14h7l-1 9 10-13h-7Z"/>
+      <path id="spark" d="M0-11Q1-1 9 0 1 1 0 11-1 1-9 0-1-1 0-11"/>
+      <symbol id="cloudscape" viewBox="0 0 400 265" preserveAspectRatio="none">
+        <path d="M-5 115Q107 90 97 47C89 16 55 60 111 77S240 219 412 44" stroke="#fff" stroke-width="2" stroke-dasharray="7 7" fill="none" opacity=".45"/>
+        <g fill="#fff" opacity=".76"><use href="#spark" x="42" y="56"/><use href="#spark" x="320" y="134"/><use href="#spark" x="367" y="29"/><use href="#spark" x="110" y="182"/></g>
+        <path fill="#aff2ff" d="M0 136Q33 124 48 160Q74 157 85 188Q127 176 142 207Q182 182 211 216Q270 167 307 181Q315 143 354 146Q360 110 400 108V265H0Z"/>
+        <path fill="#fff" d="M0 146Q30 139 42 170Q70 166 76 194Q120 184 138 227Q168 206 200 240Q204 210 256 213Q269 181 311 193Q317 161 357 162Q361 126 400 119V265H0Z"/>
+        <path fill="#d7efff" d="M0 166Q22 171 32 187Q54 182 66 207Q99 192 129 239Q180 203 208 252Q231 222 273 237Q283 206 327 208Q336 181 374 176Q374 147 400 143V265H0Z"/>
+        <path fill="#b2dfff" d="M0 221Q40 184 80 229Q123 215 146 258L246 262Q265 228 304 239Q325 210 359 220Q375 185 400 188V265H0Z"/>
+      </symbol>
+    </defs>
+  </svg>
+  <main class="play-shell" data-step="select">
     <!-- แถบสถานะเชื่อมต่อ & น่านฟ้าบนสุด -->
     <div id="play-conn-bar" class="play-conn-bar" role="status" aria-live="polite">
       <div class="play-conn-left">
@@ -22,67 +42,72 @@
     <!-- หัวการ์ด + แถบขั้นตอน 4 ขั้น: 1.เลือกแบบ -> 2.พับ -> 3.ตกแต่ง -> 4.ปาขึ้นจอ -->
     <header class="play-header">
       <div class="play-title-row">
-        <h1 id="play-event-title" class="play-header__title">TRANG SKY RALLY</h1>
+        <h1 id="play-event-title" class="play-header__title"><svg viewBox="0 0 56 46" aria-hidden="true"><path fill="#fff" d="M1 15 55 1 22 25Z"/><path fill="#ffbf15" d="M22 25 55 1 30 44Z"/><path fill="#ffe95d" d="M1 15 55 1 16 20Z"/><path fill="#94c8ff" d="M16 20 55 1 22 25 17 34Z"/><path stroke="#fff" stroke-width="3" d="M1 34 9 30M7 41l6-5"/></svg>TRANG <em>SKY RALLY</em></h1>
         <div class="play-best-chip" title="คะแนนสูงสุดของคุณ">
-          🏆 <strong id="personal-best-value">0</strong>
+          <svg class="icon" viewBox="0 0 24 24"><use href="#cup"/></svg> <strong id="personal-best-value">0</strong>
         </div>
       </div>
-      <nav class="step-tabs" aria-label="ขั้นตอนสร้างจรวด">
-        <button id="tab-select" class="step-tab is-active" type="button">1. เลือกแบบ</button>
-        <button id="tab-fold" class="step-tab" type="button">2. พับ</button>
-        <button id="tab-decorate" class="step-tab" type="button">3. ตกแต่ง</button>
-        <button id="tab-launch" class="step-tab" type="button">4. ปาเลย</button>
+      <nav class="step-tabs" aria-label="ขั้นตอนสร้างเครื่องบิน">
+        <button id="tab-select" class="step-tab is-active" type="button"><i>1</i>เลือกแบบ</button>
+        <button id="tab-fold" class="step-tab" type="button"><i>2</i>พับ</button>
+        <button id="tab-decorate" class="step-tab" type="button"><i>3</i>ตกแต่ง</button>
+        <button id="tab-launch" class="step-tab" type="button"><i>4</i>ปาเลย</button>
       </nav>
     </header>
 
-    <!-- ช่องกรอกชื่อเล่นนักบิน -->
-    <section class="play-card play-name-row">
-      <span class="play-name-icon" aria-hidden="true">👨‍✈️</span>
-      <input
-        id="pilot-name-input"
-        class="play-input"
-        type="text"
-        maxlength="12"
-        autocomplete="off"
-        autocorrect="off"
-        spellcheck="false"
-        placeholder="พิมพ์ชื่อเล่นนักบิน (ไม่เกิน 12 ตัว)..."
-      />
-    </section>
-
     <!-- เวที 3D Three.js กลางจอ -->
-    <section class="play-stage-3d" aria-label="เวทีสร้างและพับจรวด 3 มิติ">
-      <div class="play-pedestal-glow" aria-hidden="true"></div>
+    <section class="play-stage-3d" aria-label="เวทีสร้างและพับเครื่องบิน 3 มิติ">
+      <svg class="clouds" viewBox="0 0 400 265" preserveAspectRatio="none" aria-hidden="true"><use href="#cloudscape" width="400" height="265"/></svg>
+      <div class="work-grid"></div>
+      <button type="button" class="cycle prev" aria-label="รุ่นก่อนหน้า"><svg viewBox="0 0 24 24" class="icon"><use href="#chev"/></svg></button>
+      <button type="button" class="cycle next" aria-label="รุ่นถัดไป"><svg viewBox="0 0 24 24" class="icon"><use href="#chev"/></svg></button>
       <canvas id="studio-3d-canvas" class="studio-3d-canvas"></canvas>
 
       <!-- ป้ายชื่อรุ่น & สถิติ (แสดงในขั้น 1: เลือกแบบ) -->
-      <div id="select-model-badge" class="stage-top-pill">
-        <strong id="stage-model-name">🦅 เหยี่ยวร่อนไกล</strong>
+      <div id="select-model-badge" class="stage-top-pill" aria-live="polite">
+        <b id="stage-en"></b><strong id="stage-model-name">เหยี่ยวร่อนไกล</strong>
         <span id="stage-model-tagline">หัวป้านปีกกว้างปลายกระดก ร่อนได้ไกลสุดๆ</span>
       </div>
 
       <!-- ไกด์สอนพับ 3 ขั้น (แสดงเฉพาะขั้น 2: พับ) -->
       <div id="fold-guide-overlay" class="fold-guide-overlay hidden">
-        <div class="fold-guide-pill">
+        <div class="fold-guide-pill" aria-live="polite"><b id="fold-num"></b>
           <strong id="fold-step-title">ขั้นที่ 1/3: พับครึ่งรีดรอยกลาง</strong>
           <span id="fold-step-hint">ปัดนิ้วไปทางซ้าย หรือแตะปุ่มพับด้านล่าง</span>
         </div>
-        <div id="fold-arrow-anim" class="fold-arrow-anim" aria-hidden="true">👈</div>
+        <div id="fold-arrow-anim" class="fold-arrow-anim" aria-hidden="true"><svg viewBox="0 0 110 40" fill="none" stroke="currentColor" stroke-width="4" stroke-linecap="round" stroke-linejoin="round"><path d="M96 21Q56 0 16 21" stroke-dasharray="4 8"/><path d="m29 26-15-4 6-15"/><circle cx="96" cy="21" r="8" fill="white"/></svg></div>
       </div>
 
       <!-- ป้ายบอกโหมดตกแต่ง (แสดงเฉพาะขั้น 3: ตกแต่ง) -->
       <div id="decorate-hint-pill" class="decorate-hint-pill hidden">
-        🎨 เปลี่ยนสี ลวดลาย หรือกดปุ่มพู่กันเพื่อวาดบนปีก 3D!
+        เลือกสี ลายปีก หรือใช้ปลายนิ้ววาดได้เลย
       </div>
+    </section>
+
+    <div class="studio-dock">
+    <!-- ช่องกรอกชื่อเล่นนักบิน -->
+    <section class="play-card play-name-row">
+      <span class="play-name-icon" aria-hidden="true"><svg viewBox="0 0 24 24" class="icon"><use href="#person"/></svg></span>
+      <input
+        id="pilot-name-input"
+        class="play-input"
+        type="text"
+        maxlength="12" aria-label="ชื่อเล่นนักบิน"
+        autocomplete="off"
+        autocorrect="off"
+        spellcheck="false"
+        placeholder="ชื่อเล่นนักบิน"
+      />
+      <label for="pilot-name-input" class="pencil"><svg class="icon" viewBox="0 0 24 24"><use href="#pencil"/></svg></label>
     </section>
 
     <!-- ================================================================
          PANEL 1: เลือกแบบเครื่องบินกระดาษ (6 รุ่นตามภาพแบบแปลน!)
          ================================================================ -->
     <section id="panel-select" class="play-card studio-panel">
-      <div id="model-grid" class="model-grid" role="radiogroup" aria-label="เลือกแบบเครื่องบินกระดาษ"></div>
-      <p class="race-intro">แข่ง 1–4 คน • 2,100 ม. • เข้าโค้งอัตโนมัติ • 56 วิ</p>
-      <button id="btn-go-fold" class="btn-launch" type="button">📄 เลือกรุ่นนี้! ไปพับกระดาษกันเลย →</button>
+      <div class="pick-title">เลือกเครื่องบิน <span id="model-count"></span></div><div id="model-grid" class="model-grid" role="radiogroup" aria-label="เลือกแบบเครื่องบินกระดาษ"></div>
+
+      <button id="btn-go-fold" class="btn-launch" type="button">พับเครื่องบินลำนี้ <svg class="icon" viewBox="0 0 24 24"><use href="#chev"/></svg></button>
     </section>
 
     <!-- ================================================================
@@ -95,17 +120,17 @@
         <span class="fold-dot">3</span>
       </div>
       <div class="panel-cta-row">
-        <button id="btn-fold-step" class="btn-launch" type="button">👆 แตะพับขั้นนี้!</button>
-        <button id="btn-auto-fold" class="btn-quick" type="button">⚡ พับไวๆ</button>
+        <button id="btn-fold-step" class="btn-launch" type="button">แตะเพื่อพับ</button>
+        <button id="btn-auto-fold" class="btn-quick" type="button"><svg class="icon" viewBox="0 0 24 24"><use href="#bolt"/></svg> พับอัตโนมัติ</button>
       </div>
       <div class="fold-sub-actions">
-        <button id="btn-back-select" class="link-btn" type="button">← เปลี่ยนแบบจรวด</button>
-        <button id="btn-reset-fold" class="link-btn" type="button">🔄 เริ่มพับใหม่</button>
+        <button id="btn-back-select" class="link-btn" type="button">← เปลี่ยนรุ่น</button>
+        <button id="btn-reset-fold" class="link-btn" type="button">เริ่มพับใหม่</button>
       </div>
     </section>
 
     <!-- ================================================================
-         PANEL 3: ตกแต่งจรวด 3D (สีกระดาษ + ลวดลาย + ระบายสี + สติกเกอร์)
+         PANEL 3: ตกแต่งเครื่องบิน 3D (สีกระดาษ + ลวดลาย + ระบายสี + สติกเกอร์)
          ================================================================ -->
     <section id="panel-decorate" class="play-card studio-panel hidden">
       <div class="tool-mode-bar">
@@ -117,7 +142,7 @@
 
       <!-- สีกระดาษ 8 สี -->
       <div class="picker-line">
-        <span class="picker-line__label">สีจรวด:</span>
+        <span class="picker-line__label">สีกระดาษ</span>
         <div id="color-picker" class="color-picker" role="radiogroup" aria-label="เลือกสีจรวด"></div>
       </div>
 
@@ -140,7 +165,7 @@
       </div>
 
       <div class="panel-cta-row">
-        <button id="btn-go-launch" class="btn-launch" type="button">🚀 ตกแต่งเสร็จแล้ว! ไปปาขึ้นจอ →</button>
+        <button id="btn-go-launch" class="btn-launch" type="button">ไปลานปล่อยตัว →</button>
       </div>
     </section>
 
@@ -183,6 +208,7 @@
         🚀 ปล่อยเครื่องบินกระดาษขึ้นจอ!
       </button>
     </section>
+    </div>
   </main>
 
   <!-- ================================================================
@@ -208,6 +234,7 @@
             <svg viewBox="0 0 64 48" aria-hidden="true"><path d="M60 24 33 2v13H4v18h29v13Z"/></svg>ขวา
           </button>
         </div>
+        <div class="abilities"><button id="dash" type="button" disabled aria-label="พุ่งแซงเมื่อพลังเต็ม"><span>พุ่ง</span></button><button id="use-item" type="button" disabled>กล่อง ?</button></div>
         <p id="lane-bonus"></p>
       </div>
       <button id="btn-status-cancel" class="btn-secondary hidden" type="button">กลับไปหน้าปาใหม่</button>
@@ -218,35 +245,29 @@
        OVERLAY 2: การ์ดสรุปผลคะแนน + ดาวน์โหลดใบประกาศ PNG
        ================================================================ -->
   <div id="play-result-overlay" class="play-overlay hidden" role="dialog" aria-modal="true">
-    <div class="play-result-card cloud-card">
-      <div id="result-badge" class="result-badge">🎉 ภารกิจสำเร็จ!</div>
-      <h2 id="result-pilot-name" class="result-pilot-name">นักบินน้อย</h2>
-      <p id="result-model-name" class="result-model-name">🦅 รุ่นเหยี่ยวร่อนไกล</p>
-
-      <div class="result-score-hero">
-        <span>คะแนนรวมทั้งหมด</span>
-        <strong id="result-score">0</strong>
-      </div>
-
-      <div class="result-stats">
-        <div class="result-stat">
-          <span class="result-stat__label">ระยะทาง</span>
-          <strong id="result-distance" class="result-stat__value">0 m</strong>
+    <div class="play-result-card">
+      <section class="result-sky">
+        <svg class="clouds" viewBox="0 0 400 265" preserveAspectRatio="none" aria-hidden="true"><use href="#cloudscape" width="400" height="265"/></svg>
+        <div class="result-banner"><svg viewBox="0 0 24 24" class="icon"><use href="#cup"/></svg><b id="result-badge"></b></div>
+        <h2 id="result-pilot-name"></h2>
+        <canvas id="result-aircraft" width="560" height="282" aria-hidden="true"></canvas>
+        <div id="result-model-name"></div>
+      </section>
+      <section class="ticket">
+        <header><b>TRANG SKY RALLY</b><span id="result-best"></span></header>
+        <div class="result-score-hero"><span>คะแนนรวม</span><strong id="result-score"></strong></div>
+        <div class="result-stats">
+          <div><span>อันดับ</span><strong id="result-rank"></strong></div>
+          <div><span>เวลา</span><strong id="result-time"></strong></div>
+          <div><span>ระยะทาง</span><strong id="result-distance"></strong></div>
         </div>
-        <div class="result-stat">
-          <span class="result-stat__label">ห่วงคะแนน</span>
-          <strong id="result-rings" class="result-stat__value">0 ⭕</strong>
-        </div>
-        <div class="result-stat">
-          <span class="result-stat__label">อันดับรอบนี้</span>
-          <strong id="result-rank" class="result-stat__value">—</strong>
-        </div>
-      </div>
-
-      <p id="result-detail"></p>
+        <div class="ripped"></div>
+        <div class="medal-line"><b id="result-award"></b><span id="result-rings"></span></div>
+        <p id="result-detail"></p>
+      </section>
       <div class="result-actions">
-        <button id="btn-play-again" class="btn-launch" type="button">✈️ พับ / ปาอีกรอบ!</button>
-        <button id="btn-save-png" class="btn-secondary" type="button">📸 บันทึกใบประกาศ (PNG)</button>
+        <button id="btn-play-again" class="btn-launch" type="button"><svg class="icon" viewBox="0 0 24 24"><use href="#retry"/></svg> เล่นอีกรอบ</button>
+        <button id="btn-save-png" class="btn-secondary" type="button"><svg class="icon" viewBox="0 0 24 24"><use href="#save"/></svg> บันทึกใบประกาศ</button>
       </div>
     </div>
   </div>

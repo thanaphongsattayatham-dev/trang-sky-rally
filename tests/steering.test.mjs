@@ -6,6 +6,7 @@ import {
   Race,
   pilot,
   makeCourse,
+  hazard,
   scoreRow,
   laneAt,
   biomeAt,
@@ -159,47 +160,85 @@ test('rapid reversal starts exactly at the current position, including through e
   }
 });
 
-test('all 37 targets are reachable with one tap per row and a perfect path is worth 5050', () => {
-  for (let seed = 1; seed <= 100; seed++) {
+test('each sector has speed, combo and shield choices plus reachable barriers', () => {
+  for (let seed = 1; seed <= 150; seed++) {
     const rows = makeCourse(seed);
-    assert.equal(rows.length, 37);
-    let before = { at: 0, lane: 1 };
+    assert.deepEqual(rows, makeCourse(seed));
+    assert.equal(rows.length, 44);
+    assert.equal(rows.filter((r) => r.lanes.filter(hazard).length < 2).length, 40);
+    assert.equal(rows.flatMap((r) => r.lanes).filter(hazard).length, 41);
+    let before = { at: 0, lanes: ['ring', 'ring', 'ring'] };
     for (const row of rows) {
-      assert.ok(Math.abs(row.lane - before.lane) <= 1);
-      assert.notEqual(row.hazard, row.lane);
+      assert.equal(row.lanes.length, 3);
       assert.ok(row.at - before.at > 1 && row.at < 56);
       assert.equal(row.z, -metersAt(row.at));
+      const safe = row.lanes.filter((item) => !hazard(item));
+      assert.equal(new Set(safe).size, safe.length);
+      before.lanes.forEach((item, lane) => {
+        if (!hazard(item)) assert.ok(row.lanes.some((v, i) => !hazard(v) && Math.abs(i - lane) <= 1));
+      });
       before = row;
     }
+    for (let i = 0; i < 44; i += 11) {
+      const section = rows.slice(i, i + 11).flatMap((r) => r.lanes);
+      for (const item of ['ring', 'boost', 'shield', 'hit']) assert.ok(section.includes(item));
+    }
   }
-  const r = grid(4);
-  let seq = 0;
-  for (const row of r.course) {
-    while (r.players[0].progress < row.at - 0.55) r.advance(3 + r.time + 0.02);
-    seq++;
-    for (const p of r.players) r.steer(p.clientId, { launchId: p.launchId, lane: row.lane, seq });
-  }
-  r.advance(59);
-  assert.ok(
-    r.results.every(
-      (p) =>
-        p.score === 5050 && p.rank === 1 && p.tied && p.distance === 2100 && p.finish >= 40 && p.finish < 41,
-    ),
-  );
 });
 
-test('miss, BOOST, x2 and obstacle penalties keep every plane in the game, even at zero', () => {
+test('same row rewards each seat independently and collects exactly one item at the midpoint', () => {
+  const row = { at: 1, lanes: ['shield', 'ring', 'boost'] };
+  const ps = [0, 1, 2].map((i) => ({ ...pilot(request(i), i), lane: i, from: i }));
+  ps.forEach((p) => scoreRow(p, row));
+  assert.deepEqual(
+    ps.map((p) => p.feedback.type),
+    row.lanes,
+  );
+  assert.deepEqual(
+    ps.map((p) => p.score),
+    [50, 100, 75],
+  );
+  const moving = { ...pilot(request(4), 0), from: 0, lane: 1, changedAt: 0.89 };
+  scoreRow(moving, row);
+  assert.equal(moving.score, 100);
+});
+test('a shield can break one obstacle and preserve ring progress; a third ring triggers SUPER', () => {
   const p = pilot(request(1), 0);
-  const collect = (type, lane = 1, hazard = null) => scoreRow(p, { type, lane, hazard, at: 1 });
-  collect('ring', 2, 1);
+  let time = 0;
+  const take = (kind) => scoreRow(p, { at: ++time, lanes: ['hit', kind, 'rotor'] });
+  take('ring');
+  take('ring');
+  take('shield');
+  take('shield');
+  take('rotor');
+  assert.deepEqual([p.shield, p.saves, p.hits, p.combo, p.feedback.type], [false, 1, 0, 2, 'smash']);
+  take('ring');
+  assert.equal(p.feedback.type, 'super');
+  assert.equal(p.turboUntil, 7.8);
+  assert.equal(p.combo, 0);
+  assert.equal(p.score, 850);
+  take('rotor');
+  assert.equal(p.slowUntil, 8.5);
+  assert.equal(p.hits, 1);
+  assert.equal(p.turboUntil, 0);
+});
+test('boost trades ring streak for immediate speed, doubles one ring and hit score cannot go negative', () => {
+  const p = pilot(request(1), 0);
+  let time = 0;
+  const take = (kind) => scoreRow(p, { at: ++time, lanes: ['ring', kind, 'shield'] });
+  take('hit');
   assert.equal(p.score, 0);
-  collect('boost');
-  collect('ring', 0);
+  take('ring');
+  take('boost');
+  assert.equal(p.combo, 0);
   assert.equal(p.charged, true);
-  collect('ring');
-  collect('ring');
-  collect('ring', 2, 1);
-  assert.deepEqual([p.score, p.boosts, p.rings, p.hits, p.charged], [400, 1, 2, 2, false]);
+  take('ring');
+  assert.equal(p.feedback.points, 200);
+  take('ring');
+  assert.equal(p.feedback.points, 100);
+  take('hit');
+  assert.equal(p.combo, 0);
+  assert.deepEqual([p.score, p.boosts, p.rings, p.hits, p.charged], [425, 1, 3, 2, false]);
   const players = [0, 100, 100, 50].map((score, i) => ({ ...pilot(request(i), i), distance: score }));
   assert.deepEqual(
     rankPilots(players).map((p) => [p.rank, p.tied]),
@@ -215,8 +254,8 @@ test('miss, BOOST, x2 and obstacle penalties keep every plane in the game, even 
 test('a stalled frame never skips or double counts a row and snapshots omit custom textures', () => {
   const normal = grid(4);
   const stalled = grid(4);
-  for (let ms = 0; ms < 59000; ms += 16) normal.advance(ms / 1000);
-  normal.advance(59);
+  for (let ms = 0; ms < 59000 && normal.phase !== 'summary'; ms += 16) normal.advance(ms / 1000);
+  if (normal.phase !== 'summary') normal.advance(59);
   stalled.advance(59);
   assert.equal(stalled.nextRow, normal.nextRow);
   for (const p of stalled.players)
@@ -267,8 +306,8 @@ test('split cameras tile the playable area without overlap for every grid', () =
 test('boost gives real separation and crossing order outranks points', () => {
   const r = grid(2);
   r.course = [
-    { at: 1, type: 'boost', lane: 1, hazard: null },
-    { at: 3.5, lane: 1, type: 'ring', hazard: null },
+    { at: 1, lanes: ['ring', 'boost', 'shield'] },
+    { at: 3.4, lanes: ['hit', 'ring', 'boost'] },
   ];
   r.steer('phone-2', { ...request(2), lane: 2, seq: 1 });
   r.advance(20);
@@ -278,7 +317,7 @@ test('boost gives real separation and crossing order outranks points', () => {
   assert.equal(a.nextRow, 2);
   assert.equal(b.nextRow, 1);
   b.score = 9999;
-  r.advance(73.8);
+  r.advance(73.45);
   assert.ok(a.finish && !b.finish);
   r.advance(74);
   assert.equal(r.results[0].clientId, a.clientId);
@@ -288,7 +327,7 @@ test('boost gives real separation and crossing order outranks points', () => {
 test('bots steer across skipped frames and do not enter the real queue', () => {
   const a = grid(1),
     b = grid(1);
-  for (let ms = 18000; ms <= 74000; ms += 20) a.advance(ms / 1000);
+  for (let ms = 18000; ms <= 74000 && a.phase !== 'summary'; ms += 20) a.advance(ms / 1000);
   b.advance(74);
   assert.deepEqual(a.results, b.results);
   assert.equal(a.results.filter((p) => p.bot && p.score > 0).length, 3);
@@ -296,12 +335,12 @@ test('bots steer across skipped frames and do not enter the real queue', () => {
 });
 test('lightning launches at twice base speed, then sustains and expires', () => {
   const r = grid(4);
-  r.course = [{ at: 1, lane: 1, type: 'boost', hazard: null }];
+  r.course = [{ at: 1, lanes: ['ring', 'boost', 'shield'] }];
   const p = r.players[0];
   for (const [t, mult] of [
     [4.1, 2],
     [4.36, 1.45],
-    [6.01, 1],
+    [4.78, 1],
   ]) {
     r.advance(t);
     assert.ok(Math.abs(p.speed / speedAt(p.progress) - mult) < 1e-7);
@@ -337,7 +376,7 @@ test('formation stays in lane, independent of camera and iteration order', () =>
 
 import { routeAt, routeLength, bankAt } from '../js/tv/tv-route.js';
 test('both turns keep true distance and lane spacing from grid to finish', () => {
-  assert.equal(routeLength, 2100);
+  assert.equal(routeLength, 2520);
   let left = false,
     right = false;
   for (let d = 0; d < routeLength; d++) {
@@ -351,4 +390,35 @@ test('both turns keep true distance and lane spacing from grid to finish', () =>
     right ||= bankAt(d) > 0.06;
   }
   assert.ok(left && right);
+});
+
+test('different strategies finish independently on one course and a stalled pilot falls behind', () => {
+  const r = grid(4);
+  const policies = [
+    ['boost', 'ring', 'shield'],
+    ['ring', 'shield', 'boost'],
+    ['shield', 'ring', 'boost'],
+  ];
+  for (let tick = 0; tick <= 5600; tick++) {
+    r.advance(3 + tick / 100);
+    if (r.phase === 'summary') break;
+    for (const [i, order] of policies.entries()) {
+      const p = r.players[i],
+        row = r.course[p.nextRow];
+      if (!row || p.seq > p.nextRow || row.at - p.progress > 0.66) continue;
+      const choices = p.shield ? ['rotor', 'hit', ...order] : order;
+      const lane = choices
+        .map((item) => row.lanes.indexOf(item))
+        .find((l) => l >= 0 && Math.abs(l - p.lane) <= 1);
+      if (lane !== undefined) r.steer(p.clientId, { launchId: p.launchId, lane, seq: p.nextRow + 1 });
+    }
+  }
+  const [fast, rings, shield, idle] = r.players;
+  assert.equal(r.phase, 'summary');
+  assert.ok(fast.boosts > rings.boosts && rings.rings > fast.rings && shield.saves > fast.saves);
+  assert.ok(rings.score > fast.score);
+  for (const p of [fast, rings, shield]) {
+    assert.ok(p.finish >= 40 && p.finish < idle.finish);
+    assert.equal(p.distance, 2520);
+  }
 });

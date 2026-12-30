@@ -50,15 +50,16 @@
       </section>
       <section id="count"></section><div id="lobby-tip">ครบ 4 คน เริ่มทันที • มาคนเดียวมีบอตแข่งด้วย</div>
       <section class="legend">
-        <span><i class="coin"></i> ห่วง +100</span>
-        <span><i class="bolt">ϟ</i> BOOST +150 <small>พุ่ง 2 เท่า!</small></span>
-        <span><i class="block">×</i> ชน −50</span>
+        <span><i class="coin"></i> 3 ห่วงใหญ่ = SUPER</span>
+        <span><i class="bolt">ϟ</i> พุ่งทันที</span>
+        <span><i class="armor">♦</i> โล่ชนแล้วพุ่ง</span>
+        <span><i class="block">×</i> หลบสีแดง</span><span>42 ห่วงเล็ก = เครื่องทอง</span>
       </section>
       <section class="pilots" id="pilots"></section>
       <section class="finish">
         <p id="round-label"></p>
         <h1>ผลการแข่งขัน</h1>
-        <div id="results"></div>
+        <canvas width="960" height="148" id="photo" hidden></canvas><div id="results"></div>
         <footer id="next"></footer>
       </section>
       <div id="tv-confetti" aria-hidden="true"></div>
@@ -97,7 +98,7 @@
           <button id="admin-btn-mute" class="admin-btn" type="button">🔊 เสียง: เปิด (M)</button>
           <button id="admin-btn-fullscreen" class="admin-btn" type="button">🖥️ เต็มจอ (F)</button>
           <button id="admin-btn-spawn" class="admin-btn admin-btn--accent" type="button">
-            ✈️ ซ้อม 4 คน (Space)
+            ✈️ ซ้อมกับบอต (Space)
           </button>
           <button id="admin-btn-skip" class="admin-btn admin-btn--green" type="button">
             ⏭️ ข้ามรอบนี้ (N)

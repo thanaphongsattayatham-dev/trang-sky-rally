@@ -159,6 +159,7 @@ export function renderResultCardCanvas(result) {
   ctx.font = '700 26px Prompt, sans-serif';
   ctx.fillStyle = '#E08E00';
   ctx.fillText(`🏅 ${rankText}`, W / 2, 985);
+  if (result?.award) ctx.fillText(result.award, W / 2, 1030);
 
   // 8. เครดิตงานและปี
   ctx.fillStyle = '#6C89AA';

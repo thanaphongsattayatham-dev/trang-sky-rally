@@ -46,10 +46,10 @@ export const CONFIG = {
     summaryDurationSec: 5,
     laneChangeSec: 0.22,
     leaderboardSize: 5,
-    leaderboardStorageKey: 'trang_rally_top_v7',
-    personalBestStorageKey: 'trang_rally_best_v7',
+    leaderboardStorageKey: 'trang_rally_top_v10',
+    personalBestStorageKey: 'trang_rally_best_v10',
     ringPoints: 100,
-    boostPoints: 150,
+    boostPoints: 75,
     hitPenalty: 50,
     pilots: [
       { color: '#ff6478', name: 'แดง', fill: '#b81c46' },

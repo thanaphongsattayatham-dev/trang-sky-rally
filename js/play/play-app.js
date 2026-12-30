@@ -6,6 +6,7 @@ import { PaperFold3D, FOLD_STEPS } from './paper-fold-3d.js';
 import { SwipeController } from './swipe.js';
 import { downloadResultCard } from './result-card.js';
 
+const LIVERIES = ['red','blue','green','orange','purple','pink'];
 const ACTIVE_KEY = 'trang_rally_active_v3';
 
 // A refresh should reattach to the original launch, never submit it again.
@@ -91,6 +92,8 @@ export class PlayApp {
       laneHint: document.getElementById('lane-hint'),
       laneScore: document.getElementById('lane-score'),
       laneTimer: document.getElementById('lane-timer'),
+      dash: document.getElementById('dash'),
+      use: document.getElementById('use-item'),
       laneBonus: document.getElementById('lane-bonus'),
       btnStatusCancel: document.getElementById('btn-status-cancel'),
       // Result Overlay
@@ -129,6 +132,10 @@ export class PlayApp {
     this.lastSnapshotAt = 0;
     this.lastReceiptAt = 0;
     this.lane = 1;
+    this.pendingDash = 0;
+    this.lastDashSeq = 0;
+    this.lastItemSeq = 0;
+    this.pendingItem = 0;
     this.seq = 0;
     // ระบบตัดการเชื่อมต่ออัตโนมัติ (คืนสล็อต Firebase 100 เครื่องพร้อมกัน)
     this._lastActivityAt = Date.now();
@@ -364,26 +371,121 @@ export class PlayApp {
       title: seat.name + ' • สี' + team.name + position,
       desc: live
         ? seat.finish != null
-          ? 'เข้าเส้นชัย! ' + seat.finish.toFixed(2) + ' วิ'
+          ? 'เข้าเส้นชัย! ' + seat.finish.toFixed(3) + ' วิ'
           : 'อันดับ ' + seat.rank + '  •  ' + seat.distance + ' ม.'
         : data.phase === 'countdown'
           ? 'เตรียมบิน! ลองกดซ้าย–ขวาได้เลย'
           : 'ลองกดซ้าย–ขวา รอเพื่อนอีก ' + data.remaining + ' วิ',
       showSteer: true,
     });
+    this.canChallenge = data.phase === 'joining' && data.seats.length === 1;
+    if (!this.canChallenge || seat.seq >= this.seq) this.challenge = this.canChallenge && seat.challenge;
+    this.updateDash(seat, live && allowed);
+    const btn = this.el.use;
+    btn.hidden = !live;
+    if (seat.seq >= this.seq) this.pendingItem = 0;
+    this.itemNumber = (seat.uses || 0) + 1;
+    const canUse = live && allowed && !!seat.item && seat.seq >= this.lastItemSeq && !this.pendingItem;
+    if (canUse && btn.disabled) safeVibrate(28);
+    btn.disabled = !canUse;
+    btn.textContent = canUse ? 'ใช้' + seat.itemName : 'เก็บกล่อง ?';
     this.el.laneScore.textContent = formatNumber(seat.score);
     this.el.laneTimer.textContent = data.remaining + ' วิ';
     this.el.laneBonus.textContent =
       seat.finish != null
         ? 'รอสรุปผลรอบนี้'
-        : seat.boosted
-          ? '⚡ BOOST! พุ่งแซงเลย'
-          : 'เก็บสายฟ้าเร่งแซง • ระวังชน!';
+        : seat.shock
+          ? '⚡ ระวัง! ใช้เกราะหรือพุ่ง'
+          : seat.gold
+            ? 'OVERDRIVE • ทะลุได้ ×2'
+            : seat.sky
+              ? '★ เส้นทางลอยฟ้า ' + seat.stars + '/3 • ครบแล้วพลังเต็ม'
+              : seat.dashing
+                ? 'พุ่งอยู่! ฝ่าของแดงได้'
+                : seat.energy === 100
+                  ? 'กดพุ่งแซงหรือฝ่าอุปสรรคได้เลย'
+                  : seat.drafting
+                    ? 'จี้ท้ายอยู่ • เก็บพลังเพิ่ม!'
+                    : seat.shield
+                      ? '🛡️ มีโล่ • ชนแล้วพุ่งได้ 1 ครั้ง'
+                      : seat.combo
+                        ? '⭕ ' + seat.combo + '/3 • เก็บห่วงต่อเพื่อพุ่ง!'
+                        : seat.boosted
+                          ? '⚡ BOOST! พุ่งแซงเลย'
+                          : 'ห่วง 3 วงพุ่งแรง • สายฟ้าพุ่งทันที';
     this._ack(seat);
     if (this.retry) this._drawLanes();
   }
 
+  updateDash(seat, active) {
+    const button = this.el.dash;
+    if (this.canChallenge) {
+      button.disabled = false;
+      button.style.setProperty('--fuel', 1);
+      button.firstElementChild.textContent = this.challenge
+        ? '★ ท้าเอซแล้ว • แตะเพื่อยกเลิก'
+        : 'เล่นเดี่ยว • แตะท้าบอตระดับเซียน';
+      return;
+    }
+    // A direct ACK can beat the older, still fully charged status on another transport.
+    const ready = active && seat.energy === 100 && !seat.dashing && seat.seq >= this.lastDashSeq;
+    if (this.pendingDash && seat.seq >= this.seq) this.pendingDash = 0;
+    this.dashNumber = (seat.dashes || 0) + 1;
+    if (ready && button.disabled && !this.pendingDash) safeVibrate([45, 30, 60]);
+    button.disabled = !ready || !!this.pendingDash;
+    button.style.setProperty('--fuel', (seat.energy || 0) / 100);
+    button.firstElementChild.textContent = !active
+      ? seat.finish != null
+        ? 'เข้าเส้นชัยแล้ว!'
+        : 'จี้ท้ายเพื่อชาร์จพลัง'
+      : seat.dashing
+        ? '⚡ พุ่งทะลุ!'
+        : ready
+          ? '⚡ แตะเพื่อพุ่ง!'
+          : 'พลังพุ่ง  ' + seat.energy + '%' + (seat.finalSprint ? '  ×2' : '');
+  }
+
+  dashNow() {
+    if (this.state !== 'flying' || this.el.dash.disabled) return;
+    if (this.canChallenge) {
+      this.challenge = !this.challenge;
+      this.updateDash(null, false);
+      this._move(0);
+      return;
+    }
+    this.el.dash.disabled = true;
+    this.pendingDash = this.dashNumber;
+    this.lastDashSeq = this.seq + 1;
+    this._move(0);
+    safeVibrate(45);
+  }
+
   _bindLanes() {
+    const use = () => {
+      if (this.el.use.disabled || this.state !== 'flying') return;
+      this.pendingItem = this.itemNumber;
+      this.lastItemSeq = this.seq + 1;
+      this.el.use.disabled = true;
+      this._move(0);
+    };
+    this.el.use.addEventListener('pointerdown', (e) => {
+      if (e.button === 0) {
+        e.preventDefault();
+        use();
+      }
+    });
+    this.el.use.addEventListener('click', (e) => {
+      if (!('PointerEvent' in window) || e.detail === 0) use();
+    });
+    this.el.dash.addEventListener('pointerdown', (e) => {
+      if (e.button === 0) {
+        e.preventDefault();
+        this.dashNow();
+      }
+    });
+    this.el.dash.addEventListener('click', (e) => {
+      if (!('PointerEvent' in window) || e.detail === 0) this.dashNow();
+    });
     for (const btn of this.el.laneButtons) {
       const press = () => this._move(Number(btn.dataset.step));
       btn.addEventListener('pointerdown', (e) => {
@@ -397,6 +499,16 @@ export class PlayApp {
     }
     window.addEventListener('keydown', (e) => {
       if (this.state !== 'flying' || e.repeat) return;
+      if (e.code === 'KeyE') {
+        e.preventDefault();
+        use();
+        return;
+      }
+      if (e.code === 'Space') {
+        e.preventDefault();
+        this.dashNow();
+        return;
+      }
       if (e.key === 'ArrowLeft' || e.key === 'ArrowRight') {
         e.preventDefault();
         this._move(e.key === 'ArrowLeft' ? -1 : 1);
@@ -411,6 +523,10 @@ export class PlayApp {
     this._stopLaneRetry();
     this.lane = lane;
     const msg = { clientId: this.transport.clientId, launchId: this.activeLaunchId, lane, seq: ++this.seq };
+    // Include an unconfirmed dash in a newer lane change; it must survive reordered packets.
+    if (this.canChallenge) msg.challenge = this.challenge;
+    if (this.pendingItem) msg.use = this.pendingItem;
+    if (this.pendingDash) msg.dash = this.pendingDash;
     const send = () => this.transport.send(TRANSPORT_EVENTS.STEER_INPUT, msg);
     this.retry = setInterval(send, CONFIG.transport.laneRetryMs);
     this._drawLanes();
@@ -420,6 +536,8 @@ export class PlayApp {
 
   _ack(data) {
     if (!this._isMyLaunch(data) || !Number.isSafeInteger(data.seq) || data.seq < this.seq) return;
+    this.pendingDash = 0;
+    this.pendingItem = 0;
     this.seq = data.seq;
     this.lane = data.lane;
     this._stopLaneRetry();
@@ -458,6 +576,7 @@ export class PlayApp {
         });
       },
       onFoldStepChange: (stepIdx, isComplete) => {
+        clearTimeout(this._decorateTimer);
         this._updateFoldGuideUI(stepIdx);
         if (isComplete) {
           this.audio.unlock().then((ok) => {
@@ -465,8 +584,8 @@ export class PlayApp {
           });
           safeVibrate([25, 45, 30]);
           // พับเสร็จ 3 ขั้น -> ขึ้นรูปตามรุ่นที่เลือก -> พาไปขั้น 3 (ตกแต่ง) อัตโนมัติ!
-          setTimeout(() => {
-            if (this.studioStep === 'fold') {
+          this._decorateTimer=setTimeout(() => {
+            if (this.studioStep === 'fold' && this.fold3d.foldStep===3) {
               this._setStudioStep('decorate');
             }
           }, 750);
@@ -481,6 +600,12 @@ export class PlayApp {
 
   _setStudioStep(step) {
     this.studioStep = step;
+    document.querySelector('.play-shell').dataset.step=step;
+    document.querySelectorAll('.step-tab').forEach((btn,i)=>{
+      const order=['select','fold','decorate','launch'].indexOf(step);
+      btn.classList.toggle('done',i<order);
+      if(i===order)btn.setAttribute('aria-current','step');else btn.removeAttribute('aria-current');
+    });
     this.el.tabSelect?.classList.toggle('is-active', step === 'select');
     this.el.tabFold?.classList.toggle('is-active', step === 'fold');
     this.el.tabDecorate?.classList.toggle('is-active', step === 'decorate');
@@ -511,17 +636,15 @@ export class PlayApp {
 
   _updateFoldGuideUI(stepIdx) {
     const info = FOLD_STEPS[Math.min(stepIdx, FOLD_STEPS.length - 1)];
-    const model = getPlaneModel(this.selectedModel);
-    if (this.el.foldStepTitle && info) {
-      this.el.foldStepTitle.textContent = stepIdx >= 3 ? `🎉 พับเป็นรุ่น "${model.name}" สำเร็จ!` : info.title;
-    }
-    if (this.el.foldStepHint && info) {
-      this.el.foldStepHint.textContent = stepIdx >= 3 ? 'กำลังพาไปตกแต่งสีและลวดลาย...' : info.hint;
-    }
-    if (this.el.foldArrowAnim && info) {
-      this.el.foldArrowAnim.textContent = stepIdx >= 3 ? '✈️' : info.arrow;
-    }
+    const complete=stepIdx>=3;
+    document.getElementById('fold-num').textContent=complete?'READY TO FLY':'STEP 0'+(stepIdx+1)+' / 03';
+    this.el.foldStepTitle.textContent=complete?'พับสำเร็จ!':info.title;
+    this.el.foldStepHint.textContent=complete?'ได้เวลาแต่งเครื่องบินของเรา':info.hint;
+    this.el.foldArrowAnim.dataset.fold=stepIdx;
+    this.el.btnFoldStep.disabled=complete;
+    this.el.btnAutoFold.disabled=complete;
     this.el.foldDots.forEach((dot, idx) => {
+      dot.textContent=idx<stepIdx?'✓':String(idx+1);
       dot.classList.toggle('is-done', idx < stepIdx);
       dot.classList.toggle('is-current', idx === stepIdx);
     });
@@ -534,12 +657,23 @@ export class PlayApp {
   _buildModelSelector() {
     if (!this.el.modelGrid) return;
     this.el.modelGrid.textContent = '';
-    CONFIG.planeModels.forEach((m) => {
+    for(const [selector,delta] of [['.prev',-1],['.next',1]]){
+      document.querySelector('.cycle'+selector).addEventListener('click',()=>{
+        const models=CONFIG.planeModels;
+        const i=models.findIndex(m=>m.id===this.selectedModel);
+        this._selectModel(models[(i+delta+models.length)%models.length].id);
+        safeVibrate(12);
+      });
+    }
+    CONFIG.planeModels.forEach((m,i) => {
       const btn = document.createElement('button');
       btn.type = 'button';
       btn.className = 'model-card' + (m.id === this.selectedModel ? ' is-selected' : '');
       btn.dataset.modelId = m.id;
-      btn.innerHTML = `<span class="model-card__icon">${m.icon}</span><span class="model-card__name">${m.name}</span><span class="model-card__badge">${m.badge}</span>`;
+      btn.setAttribute('role','radio');
+      btn.innerHTML='<canvas width="224" height="106" aria-hidden="true"></canvas><span></span>';
+      btn.lastElementChild.textContent=m.name;
+      this.fold3d.portrait(btn.firstElementChild,m.id,LIVERIES[i]);
       btn.addEventListener('click', () => {
         this._selectModel(m.id);
         safeVibrate(14);
@@ -552,9 +686,17 @@ export class PlayApp {
     this.selectedModel = modelId;
     const model = getPlaneModel(modelId);
     this.el.modelGrid?.querySelectorAll('.model-card').forEach((el) => {
-      el.classList.toggle('is-selected', el.dataset.modelId === modelId);
+      el.classList.toggle('is-selected', el.dataset.modelId === modelId);el.setAttribute('aria-checked',String(el.dataset.modelId===modelId));
     });
-    if (this.el.stageModelName) this.el.stageModelName.textContent = `${model.icon} ${model.name}`;
+    const index=CONFIG.planeModels.findIndex(m=>m.id===modelId);
+    this.el.stageModelName.textContent=model.name;
+    document.getElementById('stage-en').textContent=model.enName;
+    document.getElementById('model-count').textContent='0'+(index+1)+' / 06';
+    if(!this.customColor){
+      this.selectedColor=LIVERIES[index]||'white';
+      this.fold3d.setBaseColor(this.selectedColor);
+      Array.from(this.el.colorPicker.children).forEach((b,i)=>b.classList.toggle('is-selected',CONFIG.planeColors[i].id===this.selectedColor));
+    }
     if (this.el.stageModelTagline) this.el.stageModelTagline.textContent = model.tagline;
     this.fold3d?.setModel(modelId);
   }
@@ -570,7 +712,7 @@ export class PlayApp {
         btn.style.background = c.primary;
         btn.title = c.name;
         btn.addEventListener('click', () => {
-          this.selectedColor = c.id;
+          this.customColor=true;this.selectedColor = c.id;
           this.el.colorPicker
             .querySelectorAll('.color-swatch')
             .forEach((b) => b.classList.remove('is-selected'));
@@ -747,7 +889,7 @@ export class PlayApp {
       : phase === 'joining'
         ? 'รับอีก ' + space + ' คน • เหลือ ' + remaining + ' วิ'
         : 'บินพร้อมกันได้สูงสุด 4 คน';
-    this.el.launchAirspaceDesc.textContent = 'เก็บ BOOST แซงเพื่อน เข้าเส้นชัยก่อนชนะ!';
+    this.el.launchAirspaceDesc.textContent = '42 ห่วงเล็กเป็นเครื่องทอง • 3 ห่วงใหญ่พุ่งแรง';
     this.el.launchPadHint.textContent = open ? 'ปัดขึ้นเพื่อปาขึ้นจอ TV!' : 'ปัดขึ้นเพื่อจองคิวบิน!';
     this.el.btnLaunchFallback.textContent = open ? '✈️ แตะเพื่อปาขึ้นจอ!' : '🎟️ แตะเพื่อจองคิวบิน!';
   }
@@ -773,6 +915,10 @@ export class PlayApp {
 
     this.activeLaunchId = generateId('launch');
     this.state = 'queued';
+    this.pendingDash = 0;
+    this.lastDashSeq = 0;
+    this.lastItemSeq = 0;
+    this.pendingItem = 0;
     this.seq = 0;
     this.lane = 1;
     this.confirmed = false;
@@ -840,34 +986,46 @@ export class PlayApp {
     this.request = null;
     this.state = 'result';
     this.lastResult = result;
+    const model=getPlaneModel(result.modelId||this.selectedModel);
+    this.fold3d.setPaused(true);
+    this.fold3d.portrait(document.getElementById('result-aircraft'),model.id,result.color||this.selectedColor,model.id===this.selectedModel&&!this.resume);
+    document.getElementById('result-time').textContent=result.finish==null?'หมดเวลา':result.finish.toFixed(3)+' วิ';
+    document.getElementById('result-award').textContent='★ '+(result.award||'นักบินใจสู้');
     document.getElementById('result-detail').textContent =
-      'เก็บ BOOST ' + result.boosts + ' ครั้ง  ·  ชน ' + result.hits + ' ครั้ง';
+      'พุ่ง ' +
+      (result.dashes || 0) +
+      '  •  แซงตอนพุ่ง ' +
+      (result.passes || 0) +
+      '  •  หลบฉิวเฉียด ' +
+      (result.dodges || 0) +
+      (result.starRuns ? '  •  ★×3 ' + result.starRuns + ' ชุด' : '  •  ชน ' + result.hits);
     this.el.statusOverlay?.classList.add('hidden');
     this.el.resultOverlay?.classList.remove('hidden');
 
     const score = Math.round(result.score ?? 0);
+    document.getElementById('result-best').textContent=score>this.personalBest?'สถิติใหม่!':'สูงสุด '+formatNumber(this.personalBest);
     if (score > this.personalBest) {
       this.personalBest = score;
       this._savePersonalBest(this.personalBest);
       this._updatePersonalBestUI();
     }
 
-    const model = getPlaneModel(result.modelId || this.selectedModel);
+
     if (this.el.resultBadge) {
       this.el.resultBadge.textContent =
         result.rank === 1 && result.playerCount > 1
           ? result.tied
-            ? '🏆 ชนะร่วมกัน!'
-            : '🏆 แชมป์รอบนี้!'
+            ? 'ชนะร่วมกัน!'
+            : 'แชมป์รอบนี้!'
           : result.finish != null
-            ? '🎉 เข้าเส้นชัยแล้ว!'
-            : '🏁 จบการแข่งขัน!';
+            ? 'เข้าเส้นชัยแล้ว!'
+            : 'จบการแข่งขัน!';
     }
     if (this.el.resultPilotName) this.el.resultPilotName.textContent = result.name;
-    if (this.el.resultModelName) this.el.resultModelName.textContent = `${model.icon} รุ่น${model.name}`;
-    if (this.el.resultScore) this.el.resultScore.textContent = `${formatNumber(score)} คะแนน`;
+    if (this.el.resultModelName) this.el.resultModelName.textContent = model.name;
+    if (this.el.resultScore) this.el.resultScore.textContent = formatNumber(score);
     if (this.el.resultDistance) this.el.resultDistance.textContent = formatDistance(result.distance || 0);
-    if (this.el.resultRings) this.el.resultRings.textContent = `${result.rings || 0} ⭕`;
+    if (this.el.resultRings) this.el.resultRings.textContent = `เก็บ ${result.rings || 0} ห่วง`;
     if (this.el.resultRank) {
       this.el.resultRank.textContent = '#' + result.rank + (result.tied ? ' ร่วม' : ' / ' + result.playerCount);
     }
@@ -890,6 +1048,7 @@ export class PlayApp {
       sessionStorage.removeItem(ACTIVE_KEY);
     } catch {}
     this.request = null;
+    this.resume=null;
     this.launchAnimation = false;
     this.fold3d?.setPaused(false);
     this.state = 'ready';
@@ -926,7 +1085,7 @@ export class PlayApp {
     if (!this.el.connDot || !this.el.connText) return;
     this.el.connDot.classList.remove('reconnecting', 'offline');
     if (status === CONNECTION_STATUS.CONNECTED) {
-      this.el.connText.textContent = 'เชื่อมต่อจอ TV แล้ว 🟢';
+      this.el.connText.textContent = 'เชื่อมต่อจอ TV แล้ว';
     } else if (status === CONNECTION_STATUS.RECONNECTING) {
       this.el.connDot.classList.add('reconnecting');
       this.el.connText.textContent = 'กำลังค้นหาจอ TV...';

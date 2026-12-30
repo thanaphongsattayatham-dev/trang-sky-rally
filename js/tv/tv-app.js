@@ -1,9 +1,10 @@
+import { drawReplay } from './photo-finish.js';
 import { CONFIG } from '../config.js';
 import { createTransport, TRANSPORT_EVENTS as E } from '../transport.js';
 import { GameAudio } from '../audio.js';
 import { TVScene } from './tv-scene.js';
 import { TVUI } from './tv-ui.js';
-import { Race, samples, biomeAt } from './tv-physics.js';
+import { Race, samples, ace, biomeAt } from './tv-physics.js';
 
 const rules = CONFIG.gameplay;
 const clock = () => performance.now() / 1000;
@@ -40,6 +41,12 @@ export class TVApp {
     transport.on(E.STEER_INPUT, (data, envelope) => {
       this._sync(clock());
       const p = race.steer(envelope.sender, data);
+      if (
+        p &&
+        p.seq === data.seq &&
+        (data.use === p.uses || data.dash === p.dashes || typeof data.challenge === 'boolean')
+      )
+        this._sync(clock(), true);
       if (p)
         transport.send(E.LANE_ACK, {
           clientId: p.clientId,
@@ -104,29 +111,61 @@ export class TVApp {
     const overtaking = order !== this.order;
     this.order = order;
     if (r.phase === 'flying' && remaining <= 5 && remaining !== this.remaining) this.audio.playCountdownBeep();
+    const skillState = r.players
+      .map((p) =>
+        [
+          p.energy === 100,
+          p.dashes,
+          p.dashUntil > r.time,
+          p.item,
+          p.uses,
+          !!p.shockAt,
+          p.goldUntil > r.time,
+          p.finalSprint,
+        ].join(':'),
+      )
+      .join('/');
+    const skillChange = this.skillState !== skillState;
+    this.skillState = skillState;
+    if (r.phase === 'flying') {
+      const rings = r.players.reduce((sum, p) => sum + p.miniRings, 0);
+      if (rings > this.lastRings && now > (this.nextRingSound || 0)) {
+        this.audio.playRingTick();
+        this.nextRingSound = now + 0.135;
+      }
+      this.lastRings = rings;
+      const launches = r.players.reduce((n, p) => n + p.dashes + p.golds + p.uses, 0);
+      if (launches > this.launches) {
+        this.audio.playWhoosh();
+        this.audio.playTurbo();
+      }
+      this.launches = launches;
+      if (r.players.some((p) => p.skill?.type === 'dodge' && p.skill.at > this.lastAudioTime))
+        this.audio.playNearMissWhoosh();
+    } else this.launches = 0;
     const scored = oldRow !== r.nextRow && r.phase === 'flying';
     if (scored) {
       const events = r.players
         .filter((p) => p.feedback && p.feedback.at > this.lastAudioTime)
         .map((p) => p.feedback.type);
-      if (
-        events.includes('boost') ||
-        r.players.some(
-          (p) =>
-            p.turboUntil > r.time &&
-            p.feedback &&
-            p.feedback.at > this.lastAudioTime &&
-            (p.combo % 3 === 0 || p.combo % 5 === 0),
-        )
-      )
-        this.audio.playTurbo();
-      else if (events.includes('ring')) this.audio.playStarChime();
+      if (events.some((type) => ['boost', 'super', 'smash', 'jackpot'].includes(type))) this.audio.playTurbo();
+      else if (events.includes('ramp')) this.audio.playWhoosh();
+      else if (events.includes('star') || events.includes('ring') || events.includes('shield'))
+        this.audio.playStarChime();
       if (events.includes('hit')) this.audio.playObstacleBonk();
     }
     this.lastAudioTime = r.time;
     const biome = biomeAt(r.time);
     if (!changed && r.phase === 'flying' && biome !== this.biome) this.audio.playBiomeSwell();
-    if (force || scored || overtaking || changed || remaining !== this.remaining || now - this.lastSent >= 1) {
+    if (
+      force ||
+      skillChange ||
+      scored ||
+      overtaking ||
+      changed ||
+      remaining !== this.remaining ||
+      now - this.lastSent >= 1
+    ) {
       const state = r.snapshot(now);
       this.transport.send(E.AIRSPACE_STATUS, {
         ...state,
@@ -162,16 +201,17 @@ export class TVApp {
       }
       demo.advance(now);
       this.ui.progress(demo);
-      this.scene.update(dt, demo.players, demo.course, demo.time, 'flying');
+      this.scene.update(dt, demo.players, demo.course, demo.time, 'flying', demo.storms);
     } else {
       if (r.phase === 'flying') {
         this.audio.updateWindLoop(
           Math.max(...r.players.map((p) => p.speed)),
-          r.players.some((p) => p.turboUntil > r.time),
+          r.players.some((p) => p.turboUntil > r.time || p.dashUntil > r.time),
         );
         this.ui.progress(r);
       }
-      this.scene.update(dt, r.players, r.course, r.time, r.phase);
+      if (r.phase === 'summary') drawReplay(document.getElementById('photo'), r, now);
+      this.scene.update(dt, r.players, r.course, r.time, r.phase, r.storms);
     }
     this.frames++;
     if (now - this.statsAt > 1) {
@@ -193,13 +233,27 @@ export class TVApp {
     this.ui.updateLeaderboard(this.leaderboard);
   }
 
-  practice() {
+  practice(mode = 'solo') {
     const r = this.race;
     if (r.phase !== 'clear') return this.ui.showToast('รอให้จบรอบนี้ก่อนนะ');
     const now = clock();
     r.practice = true;
-    samples.forEach((p, i) =>
-      r.join({ ...p, launchId: 'practice-' + now + i, name: i ? p.name : 'นักบิน', bot: i > 0 }, now),
+    const duel = mode === 'duel';
+    const pilots = duel
+      ? samples.slice(0, 2)
+      : mode === 'ace'
+        ? [samples[0], ace, ...samples.slice(2)]
+        : samples;
+    pilots.forEach((p, i) =>
+      r.join(
+        {
+          ...p,
+          launchId: 'practice-' + now + i,
+          name: duel ? (i ? 'นักบินขวา' : 'นักบินซ้าย') : i ? p.name : 'นักบิน',
+          bot: !duel && i > 0,
+        },
+        now,
+      ),
     );
     r.setPhase('countdown', now);
     this.ui.toggleAdminBar(false);
@@ -239,19 +293,44 @@ export class TVApp {
     });
     window.addEventListener('keydown', (e) => {
       if (e.repeat || e.altKey || e.ctrlKey || e.metaKey) return;
-      const p = this.race.players[0];
-      if (this.race.practice && ['ArrowLeft', 'ArrowRight'].includes(e.key)) {
-        this.race.steer(p.clientId, {
-          launchId: p.launchId,
-          seq: p.seq + 1,
-          lane: p.lane + (e.key === 'ArrowLeft' ? -1 : 1),
-        });
+      const r = this.race;
+      if (r.practice) {
+        const duel = r.players.length === 2;
+        const arrow = duel ? 1 : 0;
+        const control = {
+          ArrowLeft: [arrow, -1],
+          ArrowRight: [arrow, 1],
+          ArrowUp: [arrow, 0],
+          ArrowDown: [arrow, 0, true],
+          KeyE: [0, 0, true],
+          KeyA: [0, -1],
+          KeyD: [0, 1],
+          KeyW: [0, 0],
+          Space: [0, 0],
+        }[e.code];
+        if (control) {
+          e.preventDefault();
+          this._sync(clock());
+          if (!r.practice) return;
+          const [index, delta, item] = control;
+          const p = r.players[index];
+          r.steer(p.clientId, {
+            launchId: p.launchId,
+            seq: p.seq + 1,
+            lane: p.lane + delta,
+            use: item ? p.uses + 1 : undefined,
+            dash: !item && delta === 0 ? p.dashes + 1 : undefined,
+          });
+          return;
+        }
       }
       const action = {
         KeyS: () => this.ui.toggleAdminBar(),
         KeyF: fullscreen,
         KeyM: sound,
         Space: () => this.practice(),
+        Digit1: () => this.practice('ace'),
+        Digit2: () => this.practice('duel'),
         KeyN: () => this.skip(),
       }[e.code];
       if (action) {

@@ -1,9 +1,11 @@
+import { ArcadeScene } from './arcade-scene.js';
+import { heightAt, activeLanes } from './race-skills.js';
 import { routeAt, bankAt } from './tv-route.js';
 import * as T from 'three';
 import { CONFIG } from '../config.js';
 import { createPaperPlaneMesh } from '../plane-models.js';
 import { WorldManager } from './tv-world.js';
-import { laneAt, biomeAt, viewport, cameraPilots, formationOffset } from './tv-physics.js';
+import { hazard, laneAt, biomeAt, viewport, cameraPilots, formationOffset } from './tv-physics.js';
 
 const RULES = CONFIG.gameplay;
 const lit = (color) => new T.MeshLambertMaterial({ color, flatShading: true });
@@ -59,17 +61,180 @@ function makeBlock() {
   return group;
 }
 
-// Four sets of reusable gates. No geometry, materials or textures are
-// constructed when a gate approaches or the biome changes.
+function makeShield() {
+  const group = new T.Group();
+  part(group, new T.OctahedronGeometry(1.93), lit(0x6d20af)).scale.z = 0.24;
+  part(group, new T.TorusGeometry(1.59, 0.11, 6, 4), solid(0xffb8ff), 0, 0, 0.3);
+  const badge = new T.Shape();
+  badge.moveTo(0, 0.98);
+  badge.lineTo(0.86, 0.65);
+  badge.quadraticCurveTo(0.88, -0.55, 0, -1.02);
+  badge.quadraticCurveTo(-0.88, -0.55, -0.86, 0.65);
+  badge.closePath();
+  part(group, new T.ShapeGeometry(badge), solid(0xffffff), 0, 0, 0.52);
+  part(group, new T.BoxGeometry(0.24, 1.16, 0.06), solid(0x9d42ed), 0, 0.06, 0.57);
+  return group;
+}
+function makeRotor() {
+  const fan = new T.Group();
+  part(fan, new T.CircleGeometry(1.64, 24), solid(0x391638));
+  part(fan, new T.TorusGeometry(1.65, 0.14, 6, 24), solid(0xff3d36), 0, 0, 0.1);
+  const blade = new T.BoxGeometry(0.58, 1.17, 0.15),
+    tip = new T.BoxGeometry(0.58, 0.24, 0.18);
+  for (let i = 0; i < 4; i++) {
+    const arm = new T.Group();
+    fan.add(arm);
+    arm.rotation.z = (i * Math.PI) / 2;
+    part(arm, blade, solid(0xff4442), 0, 0.92, 0.2);
+    part(arm, tip, solid(0xffefb5), 0, 1.39, 0.2);
+  }
+  part(fan, new T.CircleGeometry(0.43, 10), solid(0xffbf2c), 0, 0, 0.4);
+  return fan;
+}
+
+function makeStar() {
+  const group = new T.Group();
+  const star = new T.Shape();
+  for (let i = 0; i < 10; i++) {
+    const a = (i * Math.PI) / 5,
+      r = i % 2 ? 0.78 : 1.64;
+    const x = Math.sin(a) * r,
+      y = Math.cos(a) * r;
+    if (i) star.lineTo(x, y);
+    else star.moveTo(x, y);
+  }
+  star.closePath();
+  part(
+    group,
+    new T.ExtrudeGeometry(star, { depth: 0.28, bevelSize: 0.11, bevelThickness: 0.1, bevelSegments: 1 }),
+    lit(0xff9800),
+  );
+  part(group, new T.ShapeGeometry(star), solid(0xfff462), 0, 0, 0.42);
+  part(group, new T.ShapeGeometry(star), solid(0xfffcdb), 0, 0, 0.45).scale.setScalar(0.53);
+  return group;
+}
+function makeRamp() {
+  const group = new T.Group();
+  const badge = new T.CylinderGeometry(1.84, 1.84, 0.44, 8);
+  part(group, badge, solid(0x27134b)).rotation.x = Math.PI / 2;
+  part(group, new T.TorusGeometry(1.68, 0.15, 6, 8), solid(0xff57ed), 0, 0, 0.22);
+  for (const i of [-1, 1]) {
+    for (const side of [-1, 1]) {
+      const tip = part(
+        group,
+        new T.BoxGeometry(1.25, 0.35, 0.16),
+        solid(i === 1 ? 0xfffcff : 0xff7fef),
+        0.45 * side,
+        i * 0.42,
+        0.37,
+      );
+      tip.rotation.z = -side * 0.6;
+    }
+  }
+  for (const side of [-1, 1]) {
+    const base = part(group, new T.BoxGeometry(0.16, 0.12, 7), solid(0xff5aff), side * 1.62, -1.55, 3);
+    base.rotation.x = 0.06;
+  }
+  return group;
+}
+
+// Elevated paths share course coordinates with the regular lanes. Only the pilot
+// who took the fork sees its guide surface. Other pilots still see the flight.
+function skyBridge(scene) {
+  const canvas = document.createElement('canvas');
+  canvas.width = 512;
+  canvas.height = 512;
+  const ctx = canvas.getContext('2d');
+  const grad = ctx.createLinearGradient(0, 0, 512, 0);
+  for (const [t, c] of [
+    [0, '#fd83ff'],
+    [0.07, '#653fab'],
+    [0.5, '#211e54'],
+    [0.93, '#653fab'],
+    [1, '#fd83ff'],
+  ])
+    grad.addColorStop(t, c);
+  ctx.fillStyle = grad;
+  ctx.fillRect(0, 0, 512, 512);
+  ctx.fillStyle = '#ffefff';
+  for (let i = 0; i <= 3; i++) ctx.fillRect(i * 170 - 2, 0, 4, 512);
+  ctx.strokeStyle = '#b9a3ff';
+  ctx.lineWidth = 3;
+  for (let j = 0; j < 4; j++) {
+    ctx.beginPath();
+    ctx.moveTo(0, j * 128);
+    ctx.lineTo(512, j * 128);
+    ctx.stroke();
+    for (let i = 0; i < 3; i++) {
+      const x = i * 170 + 85,
+        z = j * 128 + 90;
+      ctx.beginPath();
+      ctx.moveTo(x - 22, z);
+      ctx.lineTo(x, z - 21);
+      ctx.lineTo(x + 22, z);
+      ctx.stroke();
+    }
+  }
+  const map = new T.CanvasTexture(canvas);
+  map.colorSpace = T.SRGBColorSpace;
+  map.wrapT = T.RepeatWrapping;
+  map.repeat.y = 7;
+  const mesh = part(
+    scene,
+    new T.PlaneGeometry(1, 1, 1, 96),
+    new T.MeshBasicMaterial({ map, side: T.DoubleSide }),
+  );
+  mesh.frustumCulled = false;
+  mesh.visible = false;
+  return (path) => {
+    mesh.visible = !!path;
+    if (!path || mesh.userData.path === path) return;
+    mesh.userData.path = path;
+    const { position, uv } = mesh.geometry.attributes;
+    for (let v = 0; v < position.count; v++) {
+      const d = path.start + uv.getY(v) * (path.end - path.start);
+      const pt = routeAt(d, (uv.getX(v) - 0.5) * 19.48);
+      position.setXYZ(v, pt.x, heightAt(path, d) + 0.03, pt.z);
+    }
+    position.needsUpdate = true;
+  };
+}
+
+// Reuse one pool across camera passes. Each lane can independently show any item.
 function gatePool(scene) {
-  const ring = makeRing(),
-    boost = makeBoost(),
-    hit = makeBlock();
-  return Array.from({ length: RULES.maxActivePlanes }, () =>
-    Array.from({ length: 7 }, () => {
-      const row = { ring: ring.clone(), boost: boost.clone(), hit: hit.clone() };
-      for (const obj of Object.values(row)) scene.add(obj);
-      return row;
+  const models = {
+    star: makeStar(),
+    ramp: makeRamp(),
+    ring: makeRing(),
+    boost: makeBoost(),
+    shield: makeShield(),
+    hit: makeBlock(),
+    rotor: makeRotor(),
+  };
+  // Lane markers warn before the solid obstacle is close enough to obscure the road.
+  const warning = new T.Group();
+  const rail = new T.BoxGeometry(0.13, 0.05, 9);
+  const beam = solid(0xff3652);
+  const stripe = new T.BoxGeometry(4.35, 0.05, 0.34);
+  for (const sign of [-1, 1]) part(warning, rail, beam, sign * 2.2, 0.07, 4);
+  for (let n = 0; n < 3; n++) part(warning, stripe, beam, 0, 0.07, 1.4 + n * 2);
+  const halo = new T.Mesh(new T.TorusGeometry(1.98, 0.065, 6, 32), solid(0xfffa9d));
+  return Array.from({ length: 5 }, () =>
+    Array.from({ length: 3 }, () => {
+      const group = new T.Group();
+      scene.add(group);
+      const modelsByType = {};
+      for (const [type, source] of Object.entries(models)) {
+        const mesh = source.clone();
+        mesh.visible = false;
+        group.add(mesh);
+        modelsByType[type] = mesh;
+      }
+      const marker = warning.clone(),
+        bonus = halo.clone();
+      scene.add(marker);
+      group.add(bonus);
+      return { group, modelsByType, marker, bonus };
     }),
   );
 }
@@ -126,6 +291,35 @@ export class TVScene {
     this.scene.add(hemi, sun);
     this.world = new WorldManager(this.scene);
     this.pool = gatePool(this.scene);
+    this.arcade = new ArcadeScene(this.scene, this.world);
+    this.showBridge = skyBridge(this.scene);
+    // Ground arrows indicate whose wake is feeding this camera's pilot.
+    const arrow = new T.Shape();
+    arrow.moveTo(0, -0.86);
+    for (const [x, z] of [
+      [1.55, 0.35],
+      [1.55, 0.85],
+      [0, -0.25],
+      [-1.55, 0.85],
+      [-1.55, 0.35],
+    ])
+      arrow.lineTo(x, z);
+    arrow.closePath();
+    const arrowGeo = new T.ShapeGeometry(arrow);
+    arrowGeo.rotateX(Math.PI / 2);
+    this.wake = new T.InstancedMesh(
+      arrowGeo,
+      new T.MeshBasicMaterial({
+        color: 0x57fff4,
+        transparent: true,
+        opacity: 0.8,
+        depthWrite: false,
+        side: T.DoubleSide,
+      }),
+      10,
+    );
+    this.wake.frustumCulled = false;
+    this.scene.add(this.wake);
     const shard = new T.OctahedronGeometry(1);
     this.sparkTransform = new T.Object3D();
     this.sparks = RULES.pilots.map(() => {
@@ -178,9 +372,41 @@ export class TVScene {
     shadow.scale.set(1.94, 1.45, 1);
     const pad = part(root, new T.RingGeometry(1.38, 1.53, 36), solid(color), 0, 0.1, 0);
     pad.rotation.x = -Math.PI / 2;
+    const bubble = part(
+      root,
+      new T.SphereGeometry(2.4, 20, 12),
+      new T.MeshBasicMaterial({
+        color: 0xbb86ff,
+        transparent: true,
+        opacity: 0.24,
+        depthWrite: false,
+        side: T.BackSide,
+      }),
+    );
+    bubble.scale.y = 0.72;
+    const rim = part(root, new T.TorusGeometry(2.35, 0.055, 6, 32), solid(0xe5baff));
+    rim.rotation.x = -Math.PI / 2;
+    const sparkle = part(
+      root,
+      new T.TorusGeometry(1, 0.067, 5, 24),
+      new T.MeshBasicMaterial({ color: 0xffe470, transparent: true, depthWrite: false }),
+    );
     const tag = makeNumber(p.slot);
     root.add(tag);
-    return { root, plane, trail, shadow, pad, tag, id: p.launchId, history: new Float32Array(18), lastX: null };
+    return {
+      root,
+      bubble,
+      rim,
+      sparkle,
+      plane,
+      trail,
+      shadow,
+      pad,
+      tag,
+      id: p.launchId,
+      history: new Float32Array(18),
+      lastX: null,
+    };
   }
 
   _removeAircraft(f) {
@@ -207,17 +433,36 @@ export class TVScene {
     const since = p.feedback ? t - p.feedback.at : Infinity;
     const hit = p.feedback?.type === 'hit' && since < 0.5;
     const bob = Math.sin(this.clock * 3.1 + slot * 1.4) * 0.105;
-    const turbo = p.turboUntil > t;
+    const dash = p.dashUntil > t;
+    const gold = p.goldUntil > t;
+    const turbo = dash || gold || p.rocketUntil > t || p.turboUntil > t;
+    const mat = f.plane.userData.material;
+    if (!f.tint) f.tint = mat.color.clone();
+    if (gold) mat.color.set(0xffdb39);
+    else mat.color.copy(f.tint);
+    if (mat.emissive) mat.emissive.set(gold ? 0xff9a09 : 0x000000);
     const scale = Math.min(this.split ? 1.08 : 1.35, (this.world.width - 0.52) / 11.8);
     const lift = flying ? Math.min(1, t * 2.5) : 0;
     const y = 1.55 + bob + 0.45 * lift + (hit ? 0.9 * Math.sin(since * Math.PI * 2) : 0);
     const { plane, trail, root, pad, tag, history } = f;
     f.lateral = x;
     const point = routeAt(this.split ? p.distance : 0, x);
-    root.position.set(point.x, 0, point.z);
+    root.position.set(point.x, this.split ? p.altitude : 0, point.z);
     root.rotation.y = point.yaw;
     plane.scale.setScalar(scale);
     plane.position.set(0, y, 0);
+    const life = (t - p.ringAt) / 0.14;
+    f.sparkle.visible = flying && life >= 0 && life < 1;
+    if (f.sparkle.visible) {
+      f.sparkle.position.set(0, y, 0.65 + life * 1.85);
+      f.sparkle.scale.setScalar(1.04 + life * 1.24);
+      f.sparkle.material.opacity = 0.86 * (1 - life);
+    }
+    f.rim.visible = f.bubble.visible = (gold || dash || p.barrierUntil > t || p.shield) && flying;
+    f.rim.material.color.set(gold ? 0xffdf41 : dash ? 0x61fffb : 0xe5baff);
+    f.bubble.material.color.set(dash ? 0x5df7ff : 0xbb86ff);
+    f.rim.position.y = f.bubble.position.y = y;
+    f.rim.rotation.x = -Math.PI / 2 + 0.2 * Math.sin(this.clock * 5);
     plane.rotation.z = T.MathUtils.damp(
       plane.rotation.z,
       hit
@@ -240,7 +485,9 @@ export class TVScene {
       const pos = mesh.geometry.attributes.position;
       mesh.visible = flying;
       if (!flying) return;
-      mesh.material.color.set(p.burstUntil > t ? '#ffffc0' : turbo ? '#51ffeb' : RULES.pilots[slot].color);
+      mesh.material.color.set(
+        gold ? '#ffcf16' : p.burstUntil > t ? '#ffffc0' : turbo ? '#51ffeb' : RULES.pilots[slot].color,
+      );
       mesh.material.opacity = turbo ? 0.95 : 0.62;
       const tip = plane.userData.wingtips[side];
       for (let i = 0; i < 18; i++) {
@@ -256,6 +503,32 @@ export class TVScene {
     });
   }
 
+  drawWake(p, players, time) {
+    const rival = players[p.draftSlot];
+    const mesh = this.wake;
+    mesh.visible = !!rival && p.sky?.id === rival.sky?.id && p.finish === null;
+    if (!mesh.visible) return;
+    const n = (mesh.count = Math.min(10, Math.max(1, Math.floor((rival.distance - p.distance) / 4))));
+    const obj = this.sparkTransform;
+    for (let i = 0; i < n; i++) {
+      const u = (i + ((time * 3) % 1)) / n;
+      const point = routeAt(
+        T.MathUtils.lerp(p.distance, rival.distance, u),
+        T.MathUtils.lerp(this.fleet[p.slot].lateral, this.fleet[rival.slot].lateral, u),
+      );
+      obj.position.set(
+        point.x,
+        0.14 + heightAt(p.sky, T.MathUtils.lerp(p.distance, rival.distance, u)),
+        point.z,
+      );
+      obj.rotation.set(0, point.yaw, 0);
+      obj.scale.setScalar(0.55 + 0.5 * Math.sin(Math.PI * u));
+      obj.updateMatrix();
+      mesh.setMatrixAt(i, obj.matrix);
+    }
+    mesh.instanceMatrix.needsUpdate = true;
+  }
+
   pickupBurst(p, time) {
     const sparks = this.sparks[p.slot];
     const fx = p.feedback;
@@ -268,7 +541,9 @@ export class TVScene {
     sparks.position.copy(this.fleet[p.slot].root.position);
     sparks.rotation.y = this.fleet[p.slot].root.rotation.y;
     const obj = this.sparkTransform;
-    sparks.material.color.set(power ? 0x92fff2 : 0xffed68);
+    sparks.material.color.set(
+      fx.type === 'shield' || fx.type === 'smash' ? 0xe9abff : power ? 0x92fff2 : 0xffed68,
+    );
     sparks.count = power ? 28 : 16;
     for (let i = 0; i < sparks.count; i++) {
       const a = i * 2.4,
@@ -283,13 +558,14 @@ export class TVScene {
     sparks.instanceMatrix.needsUpdate = true;
   }
 
-  update(dt, players, course, time, phase) {
+  update(dt, players, course, time, phase, storms = []) {
     this.clock += dt;
     const count = players.length;
     const renderer = this.renderer;
     renderer.info.reset();
     const split = (this.split = phase === 'flying' || phase === 'countdown');
     const views = cameraPilots(players);
+    const front = Math.max(...players.map((p) => p.distance));
     const tracks = split ? 1 : count;
     if (tracks !== this.world.count) this.world.layout(tracks);
     while (this.fleet.length > count) this._removeAircraft(this.fleet.pop());
@@ -320,18 +596,25 @@ export class TVScene {
       const here = routeAt(d, split ? hero.lateral * (narrow ? 0.13 : 0.34) : 0);
       camera.position.set(
         here.x + Math.sin(here.yaw) * 37 * zoom,
-        2 + 18 * zoom,
+        2 + 18 * zoom + (split ? focus.altitude : 0),
         here.z + Math.cos(here.yaw) * 37 * zoom,
       );
       camera.rotation.order = 'YXZ';
       camera.rotation.y = here.yaw;
-      camera.rotation.x = -0.282;
-      const boosting = split && focus.turboUntil > time && focus.finish === null;
+      camera.rotation.x = -0.282 + (split ? (heightAt(focus.sky, d + 24) - focus.altitude) * 0.011 : 0);
+      this.showBridge(split ? focus.sky : null);
+      const boosting =
+        split &&
+        (focus.rocketUntil > time ||
+          focus.goldUntil > time ||
+          focus.dashUntil > time ||
+          focus.turboUntil > time) &&
+        focus.finish === null;
       const burst = boosting && focus.burstUntil > time;
       const kick = split && focus.kickUntil > time && focus.finish === null;
       camera.fov = T.MathUtils.damp(
         camera.fov,
-        burst ? 57 : boosting ? 49 : kick ? 45 : 42,
+        burst ? 57 : boosting && focus.dashUntil > time ? 54 : boosting ? 49 : kick ? 45 : 42,
         burst ? 21 : 9,
         dt,
       );
@@ -344,6 +627,8 @@ export class TVScene {
       camera.updateProjectionMatrix();
       this.world.update(d, biomeAt(split ? focus.progress : time), split ? 10 : dt, this.scene);
       this.world.sky.position.copy(camera.position);
+      this.drawWake(focus, players, time);
+      this.arcade.draw(split ? focus : null, course, time, storms, front);
       for (const [i, f] of this.fleet.entries()) {
         const other = players[i];
         const gap = other.distance - focus.distance;
@@ -363,34 +648,53 @@ export class TVScene {
         edgesMat.opacity = alpha * 0.28;
         edgesMat.depthWrite = false;
         f.shadow.material.opacity = 0.42 * alpha;
-        for (const mesh of f.trail) mesh.material.opacity = alpha * (other.turboUntil > time ? 0.95 : 0.62);
-        f.tag.visible = !split || (rival && gap > -5 && gap < 85);
+        for (const mesh of f.trail)
+          mesh.material.opacity = alpha * (other.dashUntil > time || other.turboUntil > time ? 0.95 : 0.62);
+        f.tag.visible = !split || (rival && gap > -5 && gap < 85 && focus.altitude - other.altitude < 3);
         f.tag.material.opacity = rival ? Math.min(1, (85 - gap) / 30) : 1;
         f.pad.visible = !rival;
       }
-      for (let i = 0; i < this.pool.length; i++) {
-        const p = split ? (i === 0 ? focus : null) : players[i];
-        for (let k = 0; k < this.pool[i].length; k++) {
-          const entry = this.pool[i][k];
-          const row = p ? course[p.nextRow + k] : null;
-          const z = row ? row.z + d : -200;
-          const visible = z > -117;
-          entry.hit.visible = visible && row.hazard !== null;
-          entry.ring.visible = visible && row.type === 'ring';
-          entry.boost.visible = visible && row.type === 'boost';
-          if (!visible) continue;
-          const target = entry[row.type];
-          const scale = Math.min(1.34, this.world.width / 12.5);
-          const point = routeAt(-row.z, this.world.x(i, row.lane));
-          target.position.set(point.x, 2.08 + Math.sin(this.clock * 3 + row.at) * 0.1, point.z);
-          target.rotation.y = point.yaw;
-          target.scale.setScalar(scale);
-          if (entry.hit.visible) {
-            const obstacle = routeAt(-row.z, this.world.x(i, row.hazard));
-            entry.hit.position.set(obstacle.x, 1.73, obstacle.z);
-            entry.hit.rotation.y = obstacle.yaw;
-            entry.hit.scale.set(scale, 1, 1);
+      for (const [k, slots] of this.pool.entries()) {
+        const row = split ? course[focus.nextRow + k] : null;
+        const lanes = row && activeLanes(focus, row);
+        const height = row ? heightAt(focus.sky, -row.z) : 0;
+        for (const [lane, entry] of slots.entries()) {
+          const group = entry.group;
+          group.visible = !!row && -row.z - d < 134;
+          entry.marker.visible = group.visible && hazard(lanes[lane]);
+          if (!group.visible) continue;
+          if (lane === row.danger && row.event !== 'wind') {
+            group.visible = false;
+            entry.marker.visible = true;
+            const pt = routeAt(-row.z, this.world.x(0, lane));
+            entry.marker.position.set(pt.x, height, pt.z);
+            entry.marker.rotation.y = pt.yaw;
+            continue;
           }
+          const type = lanes[lane];
+          if (entry.type !== type) {
+            if (entry.type) entry.modelsByType[entry.type].visible = false;
+            entry.modelsByType[type].visible = true;
+            entry.type = type;
+          }
+          const point = routeAt(-row.z, this.world.x(0, lane));
+          if (entry.marker.visible) {
+            entry.marker.position.set(point.x, height, point.z);
+            entry.marker.rotation.y = point.yaw;
+          }
+          entry.bonus.visible = k === 0 && type === 'ring' && focus.combo === 2;
+          if (entry.bonus.visible) entry.bonus.scale.setScalar(1 + 0.055 * Math.sin(this.clock * 10));
+          const box = type === 'hit',
+            rotor = type === 'rotor';
+          group.position.set(point.x, box ? 1.73 : 2.11 + 0.1 * Math.sin(this.clock * 3 + row.at), point.z);
+          group.position.y += height;
+          group.rotation.set(
+            0,
+            point.yaw,
+            rotor ? this.clock * 3.9 : type === 'star' ? 0.18 * Math.sin(this.clock * 4) : 0,
+            'YXZ',
+          );
+          group.scale.set(1.26, box ? 1 : 1.22, 1);
         }
       }
 

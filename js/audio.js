@@ -117,6 +117,21 @@ export class GameAudio {
     osc.stop(now + 0.35);
   }
 
+  playRingTick() {
+    if (!this._ready()) return;
+    const t = this.ctx.currentTime;
+    const bell = this.ctx.createOscillator();
+    const gain = this.ctx.createGain();
+    bell.frequency.setValueAtTime(1190, t);
+    bell.frequency.exponentialRampToValueAtTime(1850, t + 0.047);
+    gain.gain.setValueAtTime(0.026, t);
+    gain.gain.exponentialRampToValueAtTime(0.0001, t + 0.083);
+    bell.connect(gain);
+    gain.connect(this.ctx.destination);
+    bell.start(t);
+    bell.stop(t + 0.085);
+  }
+
   /**
    * 3. Sparkle Chime — เก็บ Star Ring (ไล่ระดับเสียงขึ้นตามคอมโบ)
    */
