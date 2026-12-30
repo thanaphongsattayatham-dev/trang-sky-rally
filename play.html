@@ -1,0 +1,257 @@
+<!DOCTYPE html>
+<html lang="th">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover" />
+  <title>Trang Sky Rally • พับแล้วบิน</title>
+  <script type="importmap">{"imports":{"three":"./vendor/three.r170.min.js"}}</script>
+  <link rel="stylesheet" href="./css/shared.css" />
+  <link rel="stylesheet" href="./css/play.css" />
+</head>
+<body class="play-body">
+  <main class="play-shell">
+    <!-- แถบสถานะเชื่อมต่อ & น่านฟ้าบนสุด -->
+    <div id="play-conn-bar" class="play-conn-bar" role="status" aria-live="polite">
+      <div class="play-conn-left">
+        <span id="play-conn-dot" class="status-dot reconnecting"></span>
+        <span id="play-conn-text" class="play-conn-text">กำลังเชื่อมต่อจอ TV...</span>
+      </div>
+      <span id="play-airspace-chip" class="airspace-chip is-clear">พร้อมบิน</span>
+    </div>
+
+    <!-- หัวการ์ด + แถบขั้นตอน 4 ขั้น: 1.เลือกแบบ -> 2.พับ -> 3.ตกแต่ง -> 4.ปาขึ้นจอ -->
+    <header class="play-header">
+      <div class="play-title-row">
+        <h1 id="play-event-title" class="play-header__title">TRANG SKY RALLY</h1>
+        <div class="play-best-chip" title="คะแนนสูงสุดของคุณ">
+          🏆 <strong id="personal-best-value">0</strong>
+        </div>
+      </div>
+      <nav class="step-tabs" aria-label="ขั้นตอนสร้างจรวด">
+        <button id="tab-select" class="step-tab is-active" type="button">1. เลือกแบบ</button>
+        <button id="tab-fold" class="step-tab" type="button">2. พับ</button>
+        <button id="tab-decorate" class="step-tab" type="button">3. ตกแต่ง</button>
+        <button id="tab-launch" class="step-tab" type="button">4. ปาเลย</button>
+      </nav>
+    </header>
+
+    <!-- ช่องกรอกชื่อเล่นนักบิน -->
+    <section class="play-card play-name-row">
+      <span class="play-name-icon" aria-hidden="true">👨‍✈️</span>
+      <input
+        id="pilot-name-input"
+        class="play-input"
+        type="text"
+        maxlength="12"
+        autocomplete="off"
+        autocorrect="off"
+        spellcheck="false"
+        placeholder="พิมพ์ชื่อเล่นนักบิน (ไม่เกิน 12 ตัว)..."
+      />
+    </section>
+
+    <!-- เวที 3D Three.js กลางจอ -->
+    <section class="play-stage-3d" aria-label="เวทีสร้างและพับจรวด 3 มิติ">
+      <div class="play-pedestal-glow" aria-hidden="true"></div>
+      <canvas id="studio-3d-canvas" class="studio-3d-canvas"></canvas>
+
+      <!-- ป้ายชื่อรุ่น & สถิติ (แสดงในขั้น 1: เลือกแบบ) -->
+      <div id="select-model-badge" class="stage-top-pill">
+        <strong id="stage-model-name">🦅 เหยี่ยวร่อนไกล</strong>
+        <span id="stage-model-tagline">หัวป้านปีกกว้างปลายกระดก ร่อนได้ไกลสุดๆ</span>
+      </div>
+
+      <!-- ไกด์สอนพับ 3 ขั้น (แสดงเฉพาะขั้น 2: พับ) -->
+      <div id="fold-guide-overlay" class="fold-guide-overlay hidden">
+        <div class="fold-guide-pill">
+          <strong id="fold-step-title">ขั้นที่ 1/3: พับครึ่งรีดรอยกลาง</strong>
+          <span id="fold-step-hint">ปัดนิ้วไปทางซ้าย หรือแตะปุ่มพับด้านล่าง</span>
+        </div>
+        <div id="fold-arrow-anim" class="fold-arrow-anim" aria-hidden="true">👈</div>
+      </div>
+
+      <!-- ป้ายบอกโหมดตกแต่ง (แสดงเฉพาะขั้น 3: ตกแต่ง) -->
+      <div id="decorate-hint-pill" class="decorate-hint-pill hidden">
+        🎨 เปลี่ยนสี ลวดลาย หรือกดปุ่มพู่กันเพื่อวาดบนปีก 3D!
+      </div>
+    </section>
+
+    <!-- ================================================================
+         PANEL 1: เลือกแบบเครื่องบินกระดาษ (6 รุ่นตามภาพแบบแปลน!)
+         ================================================================ -->
+    <section id="panel-select" class="play-card studio-panel">
+      <div id="model-grid" class="model-grid" role="radiogroup" aria-label="เลือกแบบเครื่องบินกระดาษ"></div>
+      <p class="race-intro">แข่ง 1–4 คน • 2,100 ม. • เข้าโค้งอัตโนมัติ • 56 วิ</p>
+      <button id="btn-go-fold" class="btn-launch" type="button">📄 เลือกรุ่นนี้! ไปพับกระดาษกันเลย →</button>
+    </section>
+
+    <!-- ================================================================
+         PANEL 2: พับกระดาษง่ายๆ ได้ฟีล 3 ขั้น -> ขึ้นรูปตามรุ่นที่เลือก!
+         ================================================================ -->
+    <section id="panel-fold" class="play-card studio-panel hidden">
+      <div class="fold-progress-dots" id="fold-progress-dots" aria-label="ความคืบหน้าการพับ">
+        <span class="fold-dot is-current">1</span>
+        <span class="fold-dot">2</span>
+        <span class="fold-dot">3</span>
+      </div>
+      <div class="panel-cta-row">
+        <button id="btn-fold-step" class="btn-launch" type="button">👆 แตะพับขั้นนี้!</button>
+        <button id="btn-auto-fold" class="btn-quick" type="button">⚡ พับไวๆ</button>
+      </div>
+      <div class="fold-sub-actions">
+        <button id="btn-back-select" class="link-btn" type="button">← เปลี่ยนแบบจรวด</button>
+        <button id="btn-reset-fold" class="link-btn" type="button">🔄 เริ่มพับใหม่</button>
+      </div>
+    </section>
+
+    <!-- ================================================================
+         PANEL 3: ตกแต่งจรวด 3D (สีกระดาษ + ลวดลาย + ระบายสี + สติกเกอร์)
+         ================================================================ -->
+    <section id="panel-decorate" class="play-card studio-panel hidden">
+      <div class="tool-mode-bar">
+        <button id="btn-tool-rotate" class="tool-tab is-active" type="button">🔄 หมุนดู</button>
+        <button id="btn-tool-paint" class="tool-tab" type="button">🖌️ ระบายสี</button>
+        <button id="btn-tool-sticker" class="tool-tab" type="button">⭐ สติกเกอร์</button>
+        <button id="btn-clear-paint" class="tool-clear-btn" type="button" title="ล้างรอยวาด">🧹</button>
+      </div>
+
+      <!-- สีกระดาษ 8 สี -->
+      <div class="picker-line">
+        <span class="picker-line__label">สีจรวด:</span>
+        <div id="color-picker" class="color-picker" role="radiogroup" aria-label="เลือกสีจรวด"></div>
+      </div>
+
+      <!-- ลวดลาย 6 แบบ (แสดงเมื่ออยู่โหมดหมุนดู) -->
+      <div id="pattern-palette-row" class="picker-line">
+        <span class="picker-line__label">ลวดลาย:</span>
+        <div id="pattern-picker" class="pattern-picker" role="radiogroup" aria-label="เลือกลวดลาย"></div>
+      </div>
+
+      <!-- สีพู่กัน (แสดงเมื่อเลือกโหมดระบายสี) -->
+      <div id="paint-palette-row" class="picker-line hidden">
+        <span class="picker-line__label">พู่กัน:</span>
+        <div id="paint-picker" class="color-picker" role="radiogroup" aria-label="เลือกสีพู่กัน"></div>
+      </div>
+
+      <!-- สติกเกอร์ (แสดงเมื่อเลือกโหมดสติกเกอร์) -->
+      <div id="sticker-palette-row" class="picker-line hidden">
+        <span class="picker-line__label">แปะลาย:</span>
+        <div id="sticker-picker" class="sticker-picker" role="radiogroup" aria-label="เลือกสติกเกอร์"></div>
+      </div>
+
+      <div class="panel-cta-row">
+        <button id="btn-go-launch" class="btn-launch" type="button">🚀 ตกแต่งเสร็จแล้ว! ไปปาขึ้นจอ →</button>
+      </div>
+    </section>
+
+    <!-- ================================================================
+         PANEL 4: ลานปาจรวดขึ้นจอ + ระบบคิว
+         ================================================================ -->
+    <section id="panel-launch" class="play-launch-section hidden">
+      <!-- แบนเนอร์แจ้งเตือนสถานะน่านฟ้าแบบ Real-time! -->
+      <div id="launch-airspace-banner" class="launch-airspace-banner is-clear">
+        <span id="launch-airspace-icon" class="launch-airspace-banner__icon">🟢</span>
+        <div class="launch-airspace-banner__text">
+          <strong id="launch-airspace-title">ปาขึ้นจอได้เลย!</strong>
+          <span id="launch-airspace-desc">ปัดหน้าจอขึ้นแรงๆ เพื่อส่งจรวดของคุณขึ้นจอใหญ่</span>
+        </div>
+        <button id="btn-reedit-plane" class="link-btn" type="button">🎨 แต่งเพิ่ม</button>
+      </div>
+
+      <div id="launch-pad" class="launch-pad" aria-label="พื้นที่ปัดนิ้วขึ้นเพื่อปาเครื่องบิน">
+        <canvas id="swipe-trail-canvas" class="swipe-trail-canvas" aria-hidden="true"></canvas>
+
+        <div class="launch-pad__arrows" aria-hidden="true">
+          <span>▲</span><span>▲</span><span>▲</span>
+        </div>
+        <p id="launch-pad-hint" class="launch-pad__hint">ปัดหน้าจอขึ้น เพื่อปาขึ้นจอ TV!</p>
+
+        <div class="power-meter" aria-label="พลังปา">
+          <span class="power-meter__icon">⚡</span>
+          <div id="power-bars" class="power-meter__bars">
+            <span class="power-bar"></span>
+            <span class="power-bar"></span>
+            <span class="power-bar"></span>
+            <span class="power-bar"></span>
+            <span class="power-bar"></span>
+          </div>
+          <span id="power-label" class="power-meter__label">พร้อมปา!</span>
+        </div>
+      </div>
+
+      <button id="btn-launch-fallback" class="btn-launch" type="button">
+        🚀 ปล่อยเครื่องบินกระดาษขึ้นจอ!
+      </button>
+    </section>
+  </main>
+
+  <!-- ================================================================
+       OVERLAY 1: เข้าคิวบิน (Queued) / กำลังบินบนจอ + ปุ่มบังคับซ้าย-ขวา!
+       ================================================================ -->
+  <div id="play-status-overlay" class="play-overlay hidden" role="dialog" aria-modal="true">
+    <div class="play-overlay-card cloud-card">
+      <div id="status-overlay-icon" class="play-overlay__icon">🛫</div>
+      <h2 id="status-overlay-title" class="play-overlay__title">เข้าคิวบิน...</h2>
+      <p id="status-overlay-desc" class="play-overlay__desc">กำลังรอคิวขึ้นบินบนจอใหญ่</p>
+      <div id="status-queue-badge" class="status-queue-badge hidden">คิวที่ 1</div>
+
+      <div id="queue-info" class="hidden"><b id="queue-phase"></b><progress id="queue-progress" aria-label="ความคืบหน้ารอบปัจจุบัน"></progress></div>
+      <div id="live-steer-box" class="live-steer-box hidden">
+        <div class="lane-stats"><b id="lane-timer"></b><span><b id="lane-score"></b> คะแนน</span></div>
+        <div id="lane-track" aria-hidden="true"><span></span><span></span><span></span></div>
+        <p id="lane-hint" role="status"></p>
+        <div class="lane-controls">
+          <button type="button" id="lane-left" data-step="-1" aria-label="เลื่อนไปทางซ้ายหนึ่งเลน">
+            <svg viewBox="0 0 64 48" aria-hidden="true"><path d="M4 24 31 2v13h29v18H31v13Z"/></svg>ซ้าย
+          </button>
+          <button type="button" id="lane-right" data-step="1" aria-label="เลื่อนไปทางขวาหนึ่งเลน">
+            <svg viewBox="0 0 64 48" aria-hidden="true"><path d="M60 24 33 2v13H4v18h29v13Z"/></svg>ขวา
+          </button>
+        </div>
+        <p id="lane-bonus"></p>
+      </div>
+      <button id="btn-status-cancel" class="btn-secondary hidden" type="button">กลับไปหน้าปาใหม่</button>
+    </div>
+  </div>
+
+  <!-- ================================================================
+       OVERLAY 2: การ์ดสรุปผลคะแนน + ดาวน์โหลดใบประกาศ PNG
+       ================================================================ -->
+  <div id="play-result-overlay" class="play-overlay hidden" role="dialog" aria-modal="true">
+    <div class="play-result-card cloud-card">
+      <div id="result-badge" class="result-badge">🎉 ภารกิจสำเร็จ!</div>
+      <h2 id="result-pilot-name" class="result-pilot-name">นักบินน้อย</h2>
+      <p id="result-model-name" class="result-model-name">🦅 รุ่นเหยี่ยวร่อนไกล</p>
+
+      <div class="result-score-hero">
+        <span>คะแนนรวมทั้งหมด</span>
+        <strong id="result-score">0</strong>
+      </div>
+
+      <div class="result-stats">
+        <div class="result-stat">
+          <span class="result-stat__label">ระยะทาง</span>
+          <strong id="result-distance" class="result-stat__value">0 m</strong>
+        </div>
+        <div class="result-stat">
+          <span class="result-stat__label">ห่วงคะแนน</span>
+          <strong id="result-rings" class="result-stat__value">0 ⭕</strong>
+        </div>
+        <div class="result-stat">
+          <span class="result-stat__label">อันดับรอบนี้</span>
+          <strong id="result-rank" class="result-stat__value">—</strong>
+        </div>
+      </div>
+
+      <p id="result-detail"></p>
+      <div class="result-actions">
+        <button id="btn-play-again" class="btn-launch" type="button">✈️ พับ / ปาอีกรอบ!</button>
+        <button id="btn-save-png" class="btn-secondary" type="button">📸 บันทึกใบประกาศ (PNG)</button>
+      </div>
+    </div>
+  </div>
+
+  <script type="module" src="./js/play/play-app.js"></script>
+</body>
+</html>
+

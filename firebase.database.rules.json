@@ -1,0 +1,20 @@
+{
+  "rules": {
+    ".read": false,
+    ".write": false,
+    "rooms": {
+      "trang-kids-day-v3": {
+        "state": {
+          ".read": true,
+          ".write": "newData.exists() && newData.child('role').val() === 'tv' && newData.child('type').val() === 'airspace_status'"
+        },
+        "events": {
+          ".read": true,
+          "$eventId": {
+            ".write": "!newData.exists() || (newData.hasChildren(['id', 'type', 'sender', 'role', 'ts']) && newData.child('id').isString() && newData.child('type').isString() && newData.child('sender').isString() && (newData.child('role').val() === 'tv' || newData.child('role').val() === 'play'))"
+          }
+        }
+      }
+    }
+  }
+}
