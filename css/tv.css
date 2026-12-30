@@ -1257,3 +1257,27 @@ body {
   text-align: center;
   font-size: 1.3cqw;
 }
+
+#replay-winner {
+  display: none;
+}
+#stage.replaying .finish,
+#stage.replaying #tv-confetti {
+  display: none;
+}
+#stage.replaying .shade {
+  background: linear-gradient(#071a37 10%, transparent 10%, transparent 75%, #06182dc9);
+  backdrop-filter: none;
+}
+#stage.replaying #replay-winner {
+  display: block;
+  bottom: 5%;
+  left: 3%;
+  background: #071a39ed;
+  padding: 0.5cqw 1.5cqw;
+  color: #ffe86a;
+  border-left: 0.6cqw solid #ff4263;
+  font-size: 2.05cqw;
+  font-weight: 900;
+  border-radius: 0.6cqw;
+}

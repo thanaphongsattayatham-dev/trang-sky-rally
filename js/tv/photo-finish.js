@@ -70,3 +70,51 @@ export function drawReplay(canvas, r, now) {
   ctx.fillStyle = '#d0faff';
   ctx.fillText('×0.30', 64, 101);
 }
+
+// Replay uses detached poses. Never seek or mutate the authoritative race.
+export function finishReplay(r, now) {
+  if (r.phase !== 'summary' || r.practice || r.players.some((p) => !p.bot && p.controller)) return null;
+  const elapsed = CONFIG.gameplay.summaryDurationSec - (r.until - now);
+  const winner = r.results[0];
+  if (winner?.finish == null || elapsed >= 2.2) return null;
+  const time = winner.finish - 0.48 + elapsed * 0.32;
+  const players = r.players.map((p) => {
+    const frames = p.finishLog;
+    const first = frames[0];
+    if (!first || time < first.t) return { ...p, distance: routeLength - 200 };
+    const b = frames.findIndex((f) => f.t >= time);
+    const left = b > 0 ? frames[b - 1] : b === 0 ? first : frames.at(-1);
+    const right = frames[b] || left;
+    const u = Math.min(1, Math.max(0, (time - left.t) / (right.t - left.t || 1)));
+    const lane = left.lane + (right.lane - left.lane) * u;
+    const distance = left.d + (right.d - left.d) * u;
+    const coast =
+      p.finish != null && time > p.finish
+        ? (time - p.finish) *
+          Math.min(
+            100,
+            (left.d - (frames.at(-2)?.d ?? left.d)) / Math.max(0.001, left.t - (frames.at(-2)?.t ?? left.t)),
+          )
+        : 0;
+    return {
+      ...p,
+      from: lane,
+      lane,
+      changedAt: -1,
+      distance: distance + coast,
+      altitude: 0,
+      sky: null,
+      finish: null,
+      nextRow: r.course.length,
+      feedback: null,
+      shield: false,
+      barrierUntil: 0,
+      shockAt: 0,
+    };
+  });
+  return {
+    players,
+    time,
+    shot: { slot: winner.slot, kind: 'finish', index: 0, started: time, until: time + 1 },
+  };
+}

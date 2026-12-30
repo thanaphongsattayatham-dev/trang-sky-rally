@@ -226,9 +226,15 @@ export function landmarks(scene, Batch, { box, ball, gem, cone }) {
         );
       }
   }
-  return (d, t, active) => {
+  return (d, t, active, cameraOffset = null) => {
     for (const set of sets) {
-      set.root.visible = active && set.d - d < 150 && set.d - d > -2;
+      const gap = set.d - d;
+      set.root.visible =
+        active &&
+        (cameraOffset == null
+          ? gap < 150 && gap > -2
+          : Math.abs(gap) < 150 &&
+            (gap > Math.max(0, cameraOffset) + 9 || gap < Math.min(0, cameraOffset) - 9));
       if (set.root.visible) for (const animate of set.actions) animate(t);
     }
   };

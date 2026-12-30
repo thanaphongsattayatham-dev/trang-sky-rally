@@ -54,11 +54,20 @@ class Batch {
 }
 
 function scenery(biome, start, end) {
-  const left = new Batch(-1),
-    right = new Batch(1);
+  const sections = [];
+  let left, right, from;
+  const flush = (to) =>
+    sections.push({ start: from, end: to, group: new T.Group().add(left.group(), right.group()) });
   let seed = 91 + biome;
   const random = () => (seed = (Math.imul(1664525, seed) + 1013904223) >>> 0) / 4294967296;
   for (let s = start; s < end; s += 7) {
+    // Preserve the same random sequence, but cull whole sections behind the pilot.
+    if (!left || s - from >= 112) {
+      if (left) flush(s);
+      from = s;
+      left = new Batch(-1);
+      right = new Batch(1);
+    }
     for (const side of [-1, 1]) {
       const batch = side < 0 ? left : right;
       const z = -s - random() * 4;
@@ -145,7 +154,8 @@ function scenery(biome, start, end) {
       }
     }
   }
-  return new T.Group().add(left.group(), right.group());
+  flush(end);
+  return sections;
 }
 
 function runwayTexture(tint) {
@@ -236,8 +246,10 @@ function sky() {
 }
 
 export class WorldManager {
-  constructor(scene) {
+  constructor(scene, mobile = false) {
     this.sky = sky();
+    // Let solid terrain occlude the sky shader before it runs.
+    this.sky.renderOrder = 100;
     scene.add(this.sky);
     this.strips = C.pilots.map(({ color }) => {
       const mesh = new T.Mesh(
@@ -250,22 +262,36 @@ export class WorldManager {
     });
     this.firstTrack = this.strips[0].material.map;
     this.sharedTrack = runwayTexture('#82ecff');
-    this.fields = CONFIG.biomes.map((b, i) => {
+    this.fields = CONFIG.biomes.flatMap((b, i) => {
       const t = C.raceDurationSec / CONFIG.biomes.length;
       const start = i ? metersAt(i * t) : -22,
         end = metersAt((i + 1) * t) + (i === CONFIG.biomes.length - 1 ? 160 : 0);
-      const group = scenery(i, start, end);
-      scene.add(group);
-      return { start, end, group };
+      const sections = scenery(i, start, end);
+      for (const { group } of sections) {
+        scene.add(group);
+        group.updateMatrixWorld(true);
+        group.traverse((node) => (node.matrixAutoUpdate = false));
+      }
+      return sections;
     });
     const clouds = new Batch();
+    const cloudShape = mobile ? new T.SphereGeometry(1, 8, 5) : ball;
     for (let i = 0; i < 38; i++) {
       const x = Math.sin(i * 4.1) * 118,
         y = 8 + ((i * 13) % 25),
         z = -75 - ((i * 31) % 103);
       const k = 2.8 + (i % 4);
       for (let j = -1; j <= 1; j++) {
-        clouds.add(ball, 0xfff9e7, x + j * k * 1.65, y - Math.abs(j) * 1.2, z, k * 1.64, k * (j ? 0.61 : 1), k);
+        clouds.add(
+          cloudShape,
+          0xfff9e7,
+          x + j * k * 1.65,
+          y - Math.abs(j) * 1.2,
+          z,
+          k * 1.64,
+          k * (j ? 0.61 : 1),
+          k,
+        );
       }
     }
     this.clouds = clouds.group();
@@ -332,6 +358,7 @@ export class WorldManager {
     for (const { group } of this.fields) {
       group.children[0].position.x = 10 - this.total / 2;
       group.children[1].position.x = this.total / 2 - 10;
+      for (const child of group.children) child.updateMatrix();
     }
   }
 
@@ -342,7 +369,7 @@ export class WorldManager {
     return this.center(i) + ((lane - 1) * (this.width - 0.52)) / 3;
   }
 
-  update(distance, index, dt, scene) {
+  update(distance, index, dt, scene, cutSide = 0, broadcast = false) {
     const alpha = this.index == null ? 1 : 1 - Math.exp(-dt * 4.6);
     this.index = index;
     const b = CONFIG.biomes[index],
@@ -355,9 +382,11 @@ export class WorldManager {
     scene.fog.color.lerp(this.tint.set(b.fogColor), alpha);
     const here = routeAt(distance);
     this.clouds.position.set(here.x, 0, here.z);
-    this.floor.position.set(here.x, -3, here.z - 80);
+    this.floor.position.set(here.x, -3, here.z - (broadcast ? 0 : 80));
     for (const { group, start, end } of this.fields) {
-      group.visible = start - distance < MAX_Z && end - distance > -36;
+      group.visible = start - distance < MAX_Z && end - distance > (broadcast ? -150 : -36);
+      group.children[0].visible = cutSide !== -1;
+      group.children[1].visible = cutSide !== 1;
     }
     this.goal.visible = distance > length - MAX_Z;
   }

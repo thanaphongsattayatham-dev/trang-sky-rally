@@ -78,12 +78,12 @@ function incident(kind) {
 
 // Draw each viewport from the current pilot's uncollected course. Geometry is shared.
 export class ArcadeScene {
-  constructor(scene, world) {
+  constructor(scene, world, mobile = false) {
     this.world = world;
     this.root = new T.Group();
     scene.add(this.root);
     this.obj = new T.Object3D();
-    const geom = new T.TorusGeometry(0.89, 0.155, 7, 26);
+    const geom = new T.TorusGeometry(0.89, 0.155, mobile ? 5 : 7, mobile ? 22 : 26);
     const colors = [];
     const pos = geom.attributes.position;
     for (let i = 0; i < pos.count; i++) {
@@ -142,7 +142,7 @@ export class ArcadeScene {
     obj.rotation.set(0, at.yaw, 0);
     obj.visible = true;
   }
-  draw(p, course, time, storms, front) {
+  draw(p, course, time, storms, front, cameraOffset = 0) {
     this.root.visible = !!p;
     if (!p) return;
     for (const obj of Object.values(this.effects)) obj.visible = false;
@@ -157,6 +157,7 @@ export class ArcadeScene {
         const ring = trail[j];
         const distance = ring.d - p.distance;
         if (distance > 110) break;
+        if (cameraOffset > 0 && distance < cameraOffset + 3) continue;
         const mask = maskAt(p, row, ring),
           height = heightAt(p.sky, ring.d);
         if (ring.prize >= 0) {
@@ -180,7 +181,7 @@ export class ArcadeScene {
           this.hoops.setMatrixAt(count++, this.obj.matrix);
         }
       }
-      if (gap > 120) continue;
+      if (gap > 120 || (cameraOffset > 0 && gap < cameraOffset + 3)) continue;
       if (row.shortcut != null) this.place(this.fast, -row.z, row.shortcut, 0);
       if (!row.event) continue;
       // All cameras see the same obstruction settle as the first aircraft approaches.

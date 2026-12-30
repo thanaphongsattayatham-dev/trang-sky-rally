@@ -183,7 +183,12 @@ export function tickArcade(race, t, laneAt, goal) {
       p.peak = Math.max(p.peak, Math.round(p.speed * 3.6));
     }
     if (p.distance >= goal - 120 && p.finishLog.at(-1)?.done !== true) {
-      p.finishLog.push({ t: p.finish ?? t, d: p.distance, done: p.finish !== null });
+      p.finishLog.push({
+        t: p.finish ?? t,
+        d: p.distance,
+        lane: laneAt(p, p.finish ?? t),
+        done: p.finish !== null,
+      });
     }
     for (const storm of storms) {
       if (

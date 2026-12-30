@@ -1,5 +1,6 @@
+import { broadcastCamera } from './broadcast-camera.js';
 import { flightFX } from './flight-fx.js';
-import { hill, trackBank } from './tv-route.js';
+import { hill, trackBank, routeLength } from './tv-route.js';
 import { ArcadeScene } from './arcade-scene.js';
 import { heightAt, activeLanes } from './race-skills.js';
 import { routeAt, bankAt } from './tv-route.js';
@@ -284,6 +285,7 @@ function makeRibbon(color) {
 export class TVScene {
   constructor(canvas, mobile = false) {
     this.mobile = mobile;
+    this.resolutionScale = 1;
     this.renderer = new T.WebGLRenderer({ canvas, antialias: true, powerPreference: 'high-performance' });
     this.scene = new T.Scene();
     this.camera = new T.PerspectiveCamera(42, 16 / 9, 0.4, 280);
@@ -292,9 +294,9 @@ export class TVScene {
     const sun = new T.DirectionalLight(0xfff0d4, 2.05);
     sun.position.set(-24, 36, 15);
     this.scene.add(hemi, sun);
-    this.world = new WorldManager(this.scene);
+    this.world = new WorldManager(this.scene, mobile);
     this.pool = gatePool(this.scene);
-    this.arcade = new ArcadeScene(this.scene, this.world);
+    this.arcade = new ArcadeScene(this.scene, this.world, mobile);
     this.showBridge = skyBridge(this.scene);
     // Ground arrows indicate whose wake is feeding this camera's pilot.
     const arrow = new T.Shape();
@@ -343,7 +345,11 @@ export class TVScene {
           ? Math.min(devicePixelRatio, 1.5, 720 / width)
           : Math.min(Math.max(1.5, devicePixelRatio), 3, 1440 / width, Math.sqrt(2600000 / (width * height)))
         : Math.min(devicePixelRatio, 1920 / width, 1.5);
-      this.renderer.setDrawingBufferSize(width, height, ratio);
+      this.renderer.setDrawingBufferSize(
+        width,
+        height,
+        mobile ? Math.min(ratio, Math.max(1, ratio * this.resolutionScale)) : ratio,
+      );
     };
     new ResizeObserver(this.resize).observe(canvas);
     this.resize();
@@ -582,6 +588,7 @@ export class TVScene {
 
   update(dt, players, course, time, phase, storms = [], remaining = 0, shot = null) {
     this.clock += dt;
+    const onAir = !!shot?.kind;
     const count = players.length;
     const renderer = this.renderer;
     renderer.info.reset();
@@ -597,7 +604,12 @@ export class TVScene {
       this._positionAircraft(p, i, time, dt, flying && p.finish === null, players);
       const f = this.fleet[i];
       f.born ??= this.clock;
-      if ((!shot || p.slot === shot.slot) && !p.bot && (phase === 'joining' || phase === 'countdown')) {
+      if (
+        !onAir &&
+        (!shot || p.slot === shot.slot) &&
+        !p.bot &&
+        (phase === 'joining' || phase === 'countdown')
+      ) {
         const grid = phase === 'countdown';
         const age = grid ? 3 - remaining : this.clock - f.born;
         const u = T.MathUtils.clamp(age / (grid ? 1.68 : 1.28), 0, 1);
@@ -612,6 +624,15 @@ export class TVScene {
         f.plane.scale.multiplyScalar(1 + reveal * (grid ? 0.63 : 0.32));
       }
       if (flying) this.pickupBurst(p, time);
+    }
+    if (this.mobile) {
+      const road = this.world.strips[0].geometry;
+      const pieces = road.index.count / 6;
+      const scale = pieces / (routeLength + 220);
+      const first = Math.max(0, Math.floor((views[0].distance + 30 - 60) * scale));
+      const last = Math.min(pieces, Math.ceil((views[0].distance + 30 + 175) * scale));
+      // PlaneGeometry rows run from UV.y=1 to 0.
+      road.setDrawRange((pieces - last) * 6, (last - first) * 6);
     }
     const W = renderer.domElement.width / renderer.getPixelRatio();
     const H = renderer.domElement.height / renderer.getPixelRatio();
@@ -629,90 +650,97 @@ export class TVScene {
       const d = split ? focus.distance : 0;
       const camera = split ? this.cameras[view] : this.camera;
       camera.aspect = (w * W) / (h * H);
-      const narrow = camera.aspect < 1.3;
-      const zoom = this.mobile
-        ? Math.max(0.83, 0.54 / camera.aspect)
-        : shot?.side
-          ? 0.62
-          : shot?.slot != null
-            ? 0.72
-            : split
-              ? narrow
-                ? 0.84
-                : 0.6
-              : [1, 0.7, 0.82, 0.94, 1][count];
-      const here = routeAt(d, split ? hero.lateral * (narrow ? 0.13 : 0.34) : 0);
-      camera.position.set(
-        here.x + Math.sin(here.yaw) * 37 * zoom,
-        here.y + 2 + 18 * zoom + (split ? focus.altitude : 0),
-        here.z + Math.cos(here.yaw) * 37 * zoom,
-      );
-      camera.rotation.order = 'YXZ';
-      camera.rotation.y = here.yaw;
-      camera.rotation.x =
-        -0.282 +
-        (split ? (heightAt(focus.sky, d + 24) - focus.altitude + (hill(d + 32) - hill(d)) * 1.8) * 0.011 : 0);
       this.showBridge(split ? focus.sky : null);
-      const boosting =
-        split &&
-        (focus.rocketUntil > time ||
-          focus.goldUntil > time ||
-          focus.dashUntil > time ||
-          focus.turboUntil > time) &&
-        focus.finish === null;
-      const burst = boosting && focus.burstUntil > time;
-      const kick = split && focus.kickUntil > time && focus.finish === null;
-      // Widen the view on the approach to the toy robot, keeping all three lanes visible.
-      const approach = split
-        ? T.MathUtils.smoothstep(d, 545, 608) * (1 - T.MathUtils.smoothstep(d, 653, 710))
-        : 0;
-      camera.rotation.x += approach * 0.046;
-      camera.fov = T.MathUtils.damp(
-        camera.fov,
-        Math.max(
-          42 + 12 * approach,
-          burst ? 57 : boosting && focus.dashUntil > time ? 54 : boosting ? 49 : kick ? 45 : 42,
-        ),
-        burst ? 21 : 9,
-        dt,
-      );
-      camera.rotation.z = T.MathUtils.damp(
-        camera.rotation.z,
-        split ? (focus.lane - laneAt(focus, time)) * 0.045 - bankAt(d) * 0.6 : 0,
-        10,
-        dt,
-      );
-      if (this.mobile) {
-        camera.rotation.x -= 0.045;
-        camera.fov = Math.max(47, camera.fov);
-      } else if (shot?.side) {
-        camera.position.x = here.x + Math.cos(here.yaw) * 10 + Math.sin(here.yaw) * 10;
-        camera.position.z = here.z - Math.sin(here.yaw) * 10 + Math.cos(here.yaw) * 10;
-        camera.position.y = here.y + focus.altitude + 6;
-        camera.lookAt(hero.root.position.x, hero.root.position.y + 2, hero.root.position.z);
-        camera.fov = 57;
+      let lens = null;
+      if (onAir) {
+        lens = broadcastCamera(camera, shot, players, this.fleet, time, remaining);
+      } else {
+        const narrow = camera.aspect < 1.3;
+        const zoom = this.mobile
+          ? Math.max(0.83, 0.54 / camera.aspect)
+          : split
+            ? narrow
+              ? 0.84
+              : 0.6
+            : [1, 0.7, 0.82, 0.94, 1][count];
+        const here = routeAt(d, split ? hero.lateral * (narrow ? 0.13 : 0.34) : 0);
+        camera.position.set(
+          here.x + Math.sin(here.yaw) * 37 * zoom,
+          here.y + 2 + 18 * zoom + (split ? focus.altitude : 0),
+          here.z + Math.cos(here.yaw) * 37 * zoom,
+        );
+        camera.rotation.order = 'YXZ';
+        camera.rotation.y = here.yaw;
+        camera.rotation.x =
+          -0.282 +
+          (split ? (heightAt(focus.sky, d + 24) - focus.altitude + (hill(d + 32) - hill(d)) * 1.8) * 0.011 : 0);
+        const boosting =
+          split &&
+          (focus.rocketUntil > time ||
+            focus.goldUntil > time ||
+            focus.dashUntil > time ||
+            focus.turboUntil > time) &&
+          focus.finish === null;
+        const burst = boosting && focus.burstUntil > time;
+        const kick = split && focus.kickUntil > time && focus.finish === null;
+        // Widen the view on the approach to the toy robot, keeping all three lanes visible.
+        const approach = split
+          ? T.MathUtils.smoothstep(d, 545, 608) * (1 - T.MathUtils.smoothstep(d, 653, 710))
+          : 0;
+        camera.rotation.x += approach * 0.046;
+        camera.fov = T.MathUtils.damp(
+          camera.fov,
+          Math.max(
+            42 + 12 * approach,
+            burst ? 57 : boosting && focus.dashUntil > time ? 54 : boosting ? 49 : kick ? 45 : 42,
+          ),
+          burst ? 21 : 9,
+          dt,
+        );
+        camera.rotation.z = T.MathUtils.damp(
+          camera.rotation.z,
+          split ? (focus.lane - laneAt(focus, time)) * 0.045 - bankAt(d) * 0.6 : 0,
+          10,
+          dt,
+        );
+        if (this.mobile) {
+          camera.rotation.x -= 0.045;
+          camera.fov = Math.max(47, camera.fov);
+        }
+        if (!this.mobile && phase === 'countdown')
+          camera.fov = 42 - 9 * T.MathUtils.smoothstep(remaining, 1.25, 2.2);
       }
-      if (!this.mobile && phase === 'countdown')
-        camera.fov = 42 - 9 * T.MathUtils.smoothstep(remaining, 1.25, 2.2);
       camera.updateProjectionMatrix();
-      this.world.update(d, biomeAt(split ? focus.progress : time), split ? 10 : dt, this.scene);
-      this.world.showLandmarks(d, time, split);
+      this.scene.fog.near = shot?.kind === 'finish' ? 115 : this.mobile ? 58 : onAir ? 80 : 39;
+      this.world.update(
+        d,
+        biomeAt(split ? focus.progress : time),
+        split ? 10 : dt,
+        this.scene,
+        lens?.cutSide,
+        onAir,
+      );
+      this.world.showLandmarks(d, time, split, lens?.offset);
       this.world.sky.position.copy(camera.position);
-      this.drawWake(focus, players, time);
-      this.arcade.draw(split ? focus : null, course, time, storms, front);
+      if (onAir) this.wake.visible = false;
+      else this.drawWake(focus, players, time);
+      const drone = shot?.kind === 'tracking' || shot?.kind === 'rocket';
+      const occlusion = drone ? Math.max(1, lens.offset) : lens?.offset;
+      this.arcade.draw(split ? focus : null, course, time, storms, front, occlusion);
       for (const [i, f] of this.fleet.entries()) {
         const other = players[i];
         const gap = other.distance - focus.distance;
         const rival = split && other !== focus;
 
-        f.root.visible = !rival || (gap > -12 && gap < 156);
+        f.root.visible =
+          !(onAir && rival && other.finish !== null) && (!rival || (gap > (onAir ? -135 : -12) && gap < 156));
 
         // Keep the local plane readable during a pass without relocating opponents.
         const dx = Math.abs(f.lateral - hero.lateral);
         const overlap = rival
           ? T.MathUtils.smoothstep(5 - dx, 0, 3) * T.MathUtils.smoothstep(7 - Math.abs(gap), 0, 4)
           : 0;
-        const alpha = (1 - 0.58 * overlap) * (rival ? T.MathUtils.clamp((gap + 12) / 6, 0, 1) : 1);
+        const alpha = onAir ? 1 : (1 - 0.58 * overlap) * (rival ? T.MathUtils.clamp((gap + 12) / 6, 0, 1) : 1);
         const { material, edgesMat } = f.plane.userData;
         material.opacity = alpha;
         material.depthWrite = alpha === 1;
@@ -721,12 +749,18 @@ export class TVScene {
         f.shadow.material.opacity = 0.42 * alpha;
         for (const mesh of f.trail)
           mesh.material.opacity = alpha * (other.dashUntil > time || other.turboUntil > time ? 0.95 : 0.62);
-        f.tag.visible =
-          !split ||
-          (!!shot && !this.mobile && !rival) ||
-          (rival && gap > -5 && gap < 85 && focus.altitude - other.altitude < 3);
+        f.tag.visible = onAir
+          ? Math.abs(gap) < 40
+          : !split ||
+            (!!shot && !this.mobile && !rival) ||
+            (rival && gap > -5 && gap < 85 && focus.altitude - other.altitude < 3);
+        const cameraDistance = camera.position.distanceTo(f.root.position);
+        if (onAir) {
+          f.tag.scale.setScalar(Math.min(2.4, cameraDistance * 0.06));
+          if (rival && cameraDistance < 7) f.root.visible = false;
+        } else f.tag.scale.setScalar(1.48);
         f.tag.material.opacity = rival ? Math.min(1, (85 - gap) / 30) : 1;
-        f.pad.visible = !rival;
+        f.pad.visible = !rival && !onAir;
       }
       for (const [k, slots] of this.pool.entries()) {
         const row = split ? course[focus.nextRow + k] : null;
@@ -737,7 +771,7 @@ export class TVScene {
           const height = row
             ? heightAt(focus.sky, -row.z) + hill(-row.z) + this.world.x(0, lane) * trackBank(-row.z)
             : 0;
-          group.visible = !!row && -row.z - d < 134;
+          group.visible = !!row && -row.z - d < 134 && !(occlusion > 0 && -row.z - d < occlusion + 3);
           entry.marker.visible = group.visible && hazard(lanes[lane]);
           if (!group.visible) continue;
           if (lane === row.danger && row.event !== 'wind') {

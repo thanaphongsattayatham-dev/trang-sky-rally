@@ -1,5 +1,5 @@
 import { direct } from './arena.js';
-import { drawReplay } from './photo-finish.js';
+import { drawReplay, finishReplay } from './photo-finish.js';
 import { CONFIG } from '../config.js';
 import { createTransport, TRANSPORT_EVENTS as E } from '../transport.js';
 import { GameAudio } from '../audio.js';
@@ -88,6 +88,10 @@ export class TVApp {
     call.voice = voice;
     call.lang = 'th-TH';
     call.rate = 1.22;
+    this.commentary = call;
+    call.onend = () => {
+      if (this.commentary === call) this.commentary = null;
+    };
     speechSynthesis.speak(call);
   }
 
@@ -118,6 +122,10 @@ export class TVApp {
       }
       if (r.phase === 'summary') {
         this.audio.playFanfare();
+        if (!r.practice && r.results[0]) {
+          if (this.commentary && window.speechSynthesis?.speaking) speechSynthesis.cancel();
+          this.announce(r.results[0].tied ? 'เสมอกันที่เส้นชัย' : 'ผู้ชนะคือ ' + r.results[0].name);
+        }
         this.ui.launchConfetti();
         if (!r.practice) {
           for (const result of r.results) {
@@ -232,6 +240,7 @@ export class TVApp {
     if (
       shot &&
       shot !== r.broadcast &&
+      shot.kind !== 'grid' &&
       (!this.lastCall || now - this.lastCall > 5 || (shot.final && !r.broadcast?.final))
     ) {
       const p = r.players[shot.slot];
@@ -247,6 +256,17 @@ export class TVApp {
       this.lastCall = now;
     }
     r.broadcast = shot;
+    if (r.phase === 'countdown') this.ui.broadcast(r);
+    const replay = finishReplay(r, now);
+    const stage = document.getElementById('stage');
+    stage.classList.toggle('replaying', !!replay);
+    if (replay)
+      document.getElementById('replay-winner').textContent =
+        '▶  REPLAY   ×0.32    /    🏆  ' +
+        r.results
+          .filter((p) => p.rank === 1)
+          .map((p) => p.name)
+          .join(' • ');
     if (r.phase !== 'clear' && this.preview.phase !== 'clear') this.preview.next(now);
     if (r.phase === 'clear') {
       const demo = this.preview;
@@ -269,7 +289,8 @@ export class TVApp {
         this.ui.progress(r);
       }
       if (r.phase === 'summary') drawReplay(document.getElementById('photo'), r, now);
-      this.scene.update(dt, r.players, r.course, r.time, r.phase, r.storms, r.until - now, r.broadcast);
+      if (replay) this.scene.update(dt, replay.players, r.course, replay.time, 'flying', [], 0, replay.shot);
+      else this.scene.update(dt, r.players, r.course, r.time, r.phase, r.storms, r.until - now, r.broadcast);
     }
     this.frames++;
     if (now - this.statsAt > 1) {

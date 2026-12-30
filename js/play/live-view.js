@@ -1,3 +1,4 @@
+import { FrameBudget } from './frame-budget.js';
 import { pilot, makeCourse, metersAt, speedAt, laneAt } from '../tv/tv-physics.js';
 import { restore } from '../tv/arena.js';
 import { heightAt } from '../tv/race-skills.js';
@@ -8,6 +9,7 @@ const symbols = { storm: '🌪', barrier: '🛡', zap: '⚡', rocket: '🚀', ma
 export class LiveView {
   constructor(app) {
     this.app = app;
+    this.budget = new FrameBudget();
     this.failed = false;
     this.box = app.el.statusOverlay;
     this.canvas = byId('flight-view');
@@ -16,6 +18,8 @@ export class LiveView {
       quality.textContent = this.lightweight ? 'ภาพลื่น' : 'ภาพคม HD';
       quality.setAttribute('aria-pressed', String(!this.lightweight));
       if (this.scene) {
+        this.budget.reset();
+        this.scene.resolutionScale = this.budget.scale = 1;
         this.scene.lightweight = this.lightweight;
         this.scene.resize();
       }
@@ -72,6 +76,7 @@ export class LiveView {
   stop() {
     cancelAnimationFrame(this.raf);
     this.raf = 0;
+    this.budget.reset();
     this.data = null;
     this.box.classList.remove('racing');
     byId('cockpit').hidden = true;
@@ -149,7 +154,13 @@ export class LiveView {
   frame = (now) => {
     if (!this.data) return;
     try {
-      if (!this.last || now - this.last >= 30) this.draw(now);
+      if (this.budget.due(now)) {
+        if (this.scene.resolutionScale !== this.budget.scale) {
+          this.scene.resolutionScale = this.budget.scale;
+          this.scene.resize();
+        }
+        this.draw(now);
+      }
       this.raf = requestAnimationFrame(this.frame);
     } catch (e) {
       console.warn(e);

@@ -23,7 +23,7 @@ function grid(options = {}) {
 test('director keeps the grid, covers a rocket, then follows the finish', () => {
   const r = grid();
   r.advance(3.1);
-  assert.equal(direct(r), null);
+  assert.equal(direct(r).kind, 'start');
   r.advance(5);
   r.players[2].rocketUntil = 3;
   const shot = direct(r);

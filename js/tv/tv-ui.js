@@ -521,7 +521,10 @@ export class TVUI {
     };
     label(board.querySelector('header span'), shot.label);
     label(board.querySelector('footer b'), '#' + (focus.slot + 1) + '  ' + focus.name);
-    label(board.querySelector('footer span'), Math.round(focus.speed * 3.6) + ' km/h');
+    label(
+      board.querySelector('footer span'),
+      (shot.kind === 'grid' ? 0 : Math.round(focus.speed * 3.6)) + ' km/h',
+    );
     board.style.setProperty('--camera', rules.pilots[focus.slot].color);
     const sorted = [...r.players].sort((a, b) => a.rank - b.rank || a.slot - b.slot);
     for (const [i, p] of sorted.entries()) {
@@ -692,7 +695,7 @@ export class TVUI {
     const changed = byId('stage').dataset.phase !== phase || this.round !== round;
     this.round = round;
     byId('stage').dataset.phase = phase;
-    if (phase !== 'flying') {
+    if (phase !== 'flying' && phase !== 'countdown') {
       r.broadcast = null;
       this.broadcast(r);
     }
