@@ -358,7 +358,7 @@ export class PlayApp {
     }
     if (this.state !== 'flying' && allowed) safeVibrate([55, 60, 55]);
     this.state = allowed ? 'flying' : 'queued';
-    const team = CONFIG.gameplay.pilots[seat.slot];
+    const team = CONFIG.gameplay.pilots[seat.slot] || CONFIG.gameplay.pilots[0];
     const screen = [
       [],
       ['เต็มจอ'],
@@ -935,7 +935,7 @@ export class PlayApp {
         : 'ปาเข้าคิวรอบถัดไปได้เลย'
       : phase === 'joining'
         ? 'รับอีก ' + space + ' คน • เหลือ ' + remaining + ' วิ'
-        : 'บินพร้อมกันได้สูงสุด 4 คน';
+        : 'บินพร้อมกันได้สูงสุด ' + CONFIG.gameplay.maxActivePlanes + ' คน';
     this.el.launchAirspaceDesc.textContent = '42 ห่วงเล็กเป็นเครื่องทอง • 3 ห่วงใหญ่พุ่งแรง';
     this.el.launchPadHint.textContent = open ? 'ปัดขึ้นเพื่อปาขึ้นจอ TV!' : 'ปัดขึ้นเพื่อจองคิวบิน!';
     this.el.btnLaunchFallback.textContent = open ? '✈️ แตะเพื่อปาขึ้นจอ!' : '🎟️ แตะเพื่อจองคิวบิน!';

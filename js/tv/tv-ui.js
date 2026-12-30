@@ -526,7 +526,9 @@ export class TVUI {
       (shot.kind === 'grid' ? 0 : Math.round(focus.speed * 3.6)) + ' km/h',
     );
     board.style.setProperty('--camera', rules.pilots[focus.slot].color);
+    byId('standings').classList.toggle('many', r.players.length > 4);
     const sorted = [...r.players].sort((a, b) => a.rank - b.rank || a.slot - b.slot);
+    const dotSpread = Math.min(2.35, 9 / Math.max(1, r.players.length));
     for (const [i, p] of sorted.entries()) {
       const row = this.rows[p.slot],
         dot = this.dots[p.slot];
@@ -544,7 +546,7 @@ export class TVUI {
             : '−' + Math.round(leader - p.distance) + ' ม.',
       );
       dot.style.left = (100 * p.distance) / metersAt(rules.raceDurationSec) + '%';
-      dot.style.top = (p.slot - (r.players.length - 1) / 2) * 2.35 + 'cqw';
+      dot.style.top = (p.slot - (r.players.length - 1) / 2) * dotSpread + 'cqw';
       dot.style.zIndex = p === focus ? '3' : '1';
     }
   }
@@ -726,6 +728,7 @@ export class TVUI {
               : r.practice
                 ? 'รอบซ้อม'
                 : 'TRANG SKY RALLY   /   รอบ ' + round;
+        byId('results').classList.toggle('many', results.length > 5);
         byId('results').replaceChildren(
           ...results.map((p) => {
             const row = coloredRow(p.slot, 'line');
@@ -769,7 +772,7 @@ export class TVUI {
     byId('lobby-tip').textContent =
       seats.length === 1 && seats[0].challenge
         ? 'ถ้ายังเล่นคนเดียว จะได้ท้ากัปตันเอซ!'
-        : 'ครบ 4 คน เริ่มทันที • มาคนเดียวมีบอตแข่งด้วย';
+        : 'ครบ ' + rules.maxActivePlanes + ' คน เริ่มทันที • มาคนเดียวมีบอตแข่งด้วย';
     if (changed || this.readyCount !== seats.length) {
       this.readyCount = seats.length;
       const slots = rules.pilots.map((_, i) => {

@@ -18,17 +18,18 @@ import {
   formationOffset,
 } from '../js/tv/tv-physics.js';
 
+const MAX_SEATS = CONFIG.gameplay.maxActivePlanes;
 const request = (i) => ({ name: 'Pilot ' + i, launchId: 'flight-' + i, clientId: 'phone-' + i });
-function grid(n = 4) {
+function grid(n = MAX_SEATS) {
   const race = new Race();
   for (let i = 1; i <= n; i++) assert.ok(race.join(request(i), 0));
   return race;
 }
 
 test('15 second lobby, solo bots, immediate full heat and automatic return', () => {
-  for (let i = 1; i <= 4; i++) {
+  for (const i of [1, 2, 4, MAX_SEATS]) {
     const r = grid(i),
-      start = i === 4 ? 0 : 15;
+      start = i === MAX_SEATS ? 0 : 15;
     if (start) {
       r.advance(14.99);
       assert.equal(r.phase, 'joining');
@@ -46,39 +47,39 @@ test('15 second lobby, solo bots, immediate full heat and automatic return', () 
     assert.equal(r.phase, 'clear');
   }
 });
-test('fourth launch closes lobby and full queue goes straight to countdown', () => {
-  const r = grid(3);
-  r.join(request(4), 9);
+test('full heat launch closes lobby and full queue goes straight to countdown', () => {
+  const r = grid(MAX_SEATS - 1);
+  r.join(request(MAX_SEATS), 9);
   assert.equal(r.until, 12);
-  for (let i = 5; i <= 8; i++) r.join(request(i), 10);
+  for (let i = MAX_SEATS + 1; i <= MAX_SEATS * 2; i++) r.join(request(i), 10);
   r.advance(68);
   r.advance(73);
   assert.equal(r.phase, 'countdown');
   assert.equal(r.until, 76);
 });
 
-test('FIFO promotes at most four per round, handoff accepts replay without duplicating prior launches', () => {
-  const r = grid(9);
+test('FIFO promotes at most maxActivePlanes per round, handoff accepts replay without duplicating prior launches', () => {
+  const r = grid(MAX_SEATS * 2 + 1);
   assert.deepEqual(
     r.queue.map((p) => p.clientId),
-    [5, 6, 7, 8, 9].map((i) => request(i).clientId),
+    Array.from({ length: MAX_SEATS + 1 }, (_, k) => request(MAX_SEATS + 1 + k).clientId),
   );
   assert.equal(r.join(request(1), 1), false);
   assert.equal(r.join({ ...request(2), launchId: 'new' }, 1), false);
-  assert.equal(r.join({ ...request(6), launchId: 'newer' }, 1), false);
+  assert.equal(r.join({ ...request(MAX_SEATS + 2), launchId: 'newer' }, 1), false);
   r.advance(59);
   assert.ok(r.join({ ...request(1), launchId: 'again' }, 60));
   r.advance(64);
   assert.deepEqual(
     r.players.map((p) => p.clientId),
-    [5, 6, 7, 8].map((i) => request(i).clientId),
+    Array.from({ length: MAX_SEATS }, (_, k) => request(MAX_SEATS + 1 + k).clientId),
   );
   assert.equal(r.join(request(1), 65), false);
   r.advance(123);
   r.advance(128);
   assert.deepEqual(
     r.players.map((p) => p.launchId),
-    ['flight-9', 'again'],
+    ['flight-' + (MAX_SEATS * 2 + 1), 'again'],
   );
   assert.deepEqual(
     r.players.map((p) => p.slot),
@@ -99,11 +100,12 @@ test('joining closes on time even with open seats, staff skip only removes the c
 });
 
 test('sender, launch and sequence scope each input, waiting players cannot steer anyone else', () => {
-  const r = grid(5);
+  const r = grid(MAX_SEATS + 1);
+  const waiter = MAX_SEATS + 1;
   const msg = { ...request(1), lane: 2, seq: 1 };
   assert.ok(r.steer('phone-1', msg));
-  assert.equal(r.steer('phone-5', msg), null);
-  assert.equal(r.steer('phone-5', { ...msg, ...request(5) }), null);
+  assert.equal(r.steer('phone-' + waiter, msg), null);
+  assert.equal(r.steer('phone-' + waiter, { ...msg, ...request(waiter) }), null);
   r.advance(1);
   assert.ok(r.steer('phone-1', { ...msg, lane: 1, seq: 2 }));
   r.advance(3);
@@ -134,7 +136,7 @@ test('sender, launch and sequence scope each input, waiting players cannot steer
   r.advance(3.23);
   assert.deepEqual(
     r.players.map((p) => laneAt(p, r.time)),
-    [0, 1, 1, 1],
+    [0, ...Array(MAX_SEATS - 1).fill(1)],
   );
   r.advance(59);
   assert.equal(r.steer('phone-1', { ...msg, seq: 6 }), null);
@@ -334,7 +336,7 @@ test('bots steer across skipped frames and do not enter the real queue', () => {
   assert.equal(a.queue.length, 0);
 });
 test('lightning launches at twice base speed, then sustains and expires', () => {
-  const r = grid(4);
+  const r = grid(MAX_SEATS);
   r.course = [{ at: 1, lanes: ['ring', 'boost', 'shield'] }];
   const p = r.players[0];
   for (const [t, mult] of [
@@ -361,7 +363,7 @@ test('cameras follow human pilots only, except in the unattended demo', () => {
   for (let n = 2; n <= 4; n++) assert.equal(cameraPilots(grid(n).players).length, n);
 });
 test('formation stays in lane, independent of camera and iteration order', () => {
-  const ps = grid().players;
+  const ps = grid(4).players;
   const offsets = ps.map((p) => formationOffset(ps, p, 0));
   assert.equal(new Set(offsets).size, 4);
   for (const [i, p] of ps.entries()) {
@@ -393,7 +395,7 @@ test('both turns keep true distance and lane spacing from grid to finish', () =>
 });
 
 test('different strategies finish independently on one course and a stalled pilot falls behind', () => {
-  const r = grid(4);
+  const r = grid(MAX_SEATS);
   const policies = [
     ['boost', 'ring', 'shield'],
     ['ring', 'shield', 'boost'],

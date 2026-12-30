@@ -255,7 +255,7 @@ function makeNumber(slot) {
   ctx.fill();
   ctx.stroke();
   ctx.fillStyle = '#061934';
-  ctx.font = '900 85px Arial';
+  ctx.font = slot >= 9 ? '900 66px Arial' : '900 85px Arial';
   ctx.textAlign = 'center';
   ctx.textBaseline = 'middle';
   ctx.fillText(String(slot + 1), 64, 69);
@@ -599,10 +599,20 @@ export class TVScene {
     if (tracks !== this.world.count) this.world.layout(tracks);
     while (this.fleet.length > count) this._removeAircraft(this.fleet.pop());
     const flying = phase === 'flying';
+    const mobileFocus = this.mobile && split ? views[0] : null;
     for (const fx of this.sparks) fx.visible = false;
     for (const [i, p] of players.entries()) {
+      // ระบบซ่อนลำไกลบนมือถือ: ถ้าคู่แข่งอยู่นอกระยะสายตา (-35m ถึง +175m) ไม่ต้องอัปเดตและไม่วาด 3D เพื่อคง 60 FPS!
+      if (mobileFocus && p.slot !== mobileFocus.slot) {
+        const rel = p.distance - mobileFocus.distance;
+        if (rel < -35 || rel > 175) {
+          if (this.fleet[i]) this.fleet[i].root.visible = false;
+          continue;
+        }
+      }
       this._positionAircraft(p, i, time, dt, flying && p.finish === null, players);
       const f = this.fleet[i];
+      f.root.visible = true;
       f.born ??= this.clock;
       if (
         !onAir &&
@@ -662,7 +672,7 @@ export class TVScene {
             ? narrow
               ? 0.84
               : 0.6
-            : [1, 0.7, 0.82, 0.94, 1][count];
+            : [1, 0.7, 0.82, 0.94, 1][count] ?? Math.min(1.26, 0.88 + count * 0.038);
         const here = routeAt(d, split ? hero.lateral * (narrow ? 0.13 : 0.34) : 0);
         camera.position.set(
           here.x + Math.sin(here.yaw) * 37 * zoom,

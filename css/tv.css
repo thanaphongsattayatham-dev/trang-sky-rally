@@ -457,12 +457,13 @@ body {
   display: flex;
 }
 #pilots {
-  width: 90%;
-  gap: 1.25cqw;
-  bottom: 3%;
+  width: 94%;
+  gap: 0.9cqw;
+  bottom: 2.5%;
   left: 50%;
   transform: translateX(-50%);
   justify-content: center;
+  flex-wrap: wrap;
 }
 #pilots[data-size='3'] {
   width: 84%;
@@ -473,16 +474,16 @@ body {
 .pilot {
   position: relative;
   min-width: 0;
-  flex: 1;
-  max-width: 31cqw;
-  gap: 0.78cqw;
-  border-radius: 1.35cqw;
-  padding: 0.8cqw 1cqw;
-  border: 0.22cqw solid var(--pilot);
+  flex: 1 1 17.5%;
+  max-width: 19%;
+  gap: 0.65cqw;
+  border-radius: 1.15cqw;
+  padding: 0.58cqw 0.78cqw;
+  border: 0.2cqw solid var(--pilot);
   box-shadow:
-    0 0.27cqw var(--pilot),
+    0 0.24cqw var(--pilot),
     0 0.45cqw 1cqw #0913338c;
-  font-size: 1.57cqw;
+  font-size: 1.25cqw;
   font-weight: 700;
 }
 .pilot b,
@@ -1156,6 +1157,41 @@ body {
   display: none;
 }
 #broadcast header,
+#standings.many {
+  width: 24%;
+}
+#standings.many .standing {
+  font-size: 1.05cqw;
+  grid-template-columns: 2.1cqw 1fr auto;
+}
+#standings.many .standing b {
+  font-size: 1.22cqw;
+  line-height: 1.48;
+}
+#standings.many .standing span {
+  font-size: 0.94cqw;
+}
+#results.many .line {
+  font-size: 1.24cqw;
+  padding: 0.28cqw 0;
+  gap: 0.7cqw;
+}
+#results.many .line b {
+  width: 4.8cqw;
+  font-size: 1.12cqw;
+}
+#results.many .line i {
+  width: 2.15cqw;
+  height: 2.15cqw;
+  font-size: 1.1cqw;
+}
+#results.many small {
+  font-size: 0.98cqw;
+}
+#results.many strong {
+  font-size: 1.55cqw;
+  width: 6.5cqw;
+}
 #broadcast footer {
   position: absolute;
   display: flex;
@@ -1212,6 +1248,41 @@ body {
 }
 .standing.watching {
   outline: 0.17cqw solid var(--pilot);
+}
+#standings.many {
+  width: 24%;
+}
+#standings.many .standing {
+  font-size: 1.05cqw;
+  grid-template-columns: 2.1cqw 1fr auto;
+}
+#standings.many .standing b {
+  font-size: 1.22cqw;
+  line-height: 1.48;
+}
+#standings.many .standing span {
+  font-size: 0.94cqw;
+}
+#results.many .line {
+  font-size: 1.24cqw;
+  padding: 0.28cqw 0;
+  gap: 0.7cqw;
+}
+#results.many .line b {
+  width: 4.8cqw;
+  font-size: 1.12cqw;
+}
+#results.many .line i {
+  width: 2.15cqw;
+  height: 2.15cqw;
+  font-size: 1.1cqw;
+}
+#results.many small {
+  font-size: 0.98cqw;
+}
+#results.many strong {
+  font-size: 1.55cqw;
+  width: 6.5cqw;
 }
 #broadcast footer {
   right: 1.6%;

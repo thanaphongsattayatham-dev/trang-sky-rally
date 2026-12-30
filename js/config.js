@@ -39,7 +39,7 @@ export const CONFIG = {
   },
 
   gameplay: {
-    maxActivePlanes: 4,
+    maxActivePlanes: 10,
     joinDurationSec: 15,
     takeoffCountdownSec: 3,
     raceDurationSec: 56,
@@ -56,6 +56,12 @@ export const CONFIG = {
       { color: '#50caff', name: 'ฟ้า', fill: '#0365ba' },
       { color: '#52e6ac', name: 'เขียว', fill: '#007c64' },
       { color: '#ffce4c', name: 'เหลือง', fill: '#ac5600' },
+      { color: '#ff8c42', name: 'ส้ม', fill: '#b34500' },
+      { color: '#c084fc', name: 'ม่วง', fill: '#6b21a8' },
+      { color: '#f472b6', name: 'ชมพู', fill: '#9d174d' },
+      { color: '#2dd4bf', name: 'มิ้นท์', fill: '#0f766e' },
+      { color: '#a3e635', name: 'มะนาว', fill: '#3f6212' },
+      { color: '#93c5fd', name: 'คราม', fill: '#1d4ed8' },
     ],
   },
 

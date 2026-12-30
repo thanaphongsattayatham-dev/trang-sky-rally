@@ -24,7 +24,7 @@ test('render clock targets 60 on 60, 90 and 120 Hz displays and handles dropped 
 });
 test('live grid, launch and recurring drone follow real pilots without using a game camera', () => {
   const r = new Race();
-  for (let i = 0; i < 4; i++) r.join({ launchId: 'launch' + i, clientId: 'p' + i, arena: true }, 0);
+  for (let i = 0; i < 10; i++) r.join({ launchId: 'launch' + i, clientId: 'p' + i, arena: true }, 0);
   let shot = direct(r);
   assert.equal(shot.kind, 'grid');
   r.advance(3);

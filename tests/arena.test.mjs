@@ -1,12 +1,13 @@
 import { racePatch } from '../js/transport.js';
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
+import { CONFIG } from '../js/config.js';
 import { Race, makeCourse, pilot } from '../js/tv/tv-physics.js';
 import { direct, restore } from '../js/tv/arena.js';
 
-function grid(options = {}) {
+function grid(options = {}, count = CONFIG.gameplay.maxActivePlanes) {
   const race = new Race();
-  for (let i = 0; i < 4; i++)
+  for (let i = 0; i < count; i++)
     race.join(
       {
         clientId: 'p' + i,
@@ -36,16 +37,20 @@ test('director keeps the grid, covers a rocket, then follows the finish', () => 
   assert.equal(direct(r), null);
 });
 test('one controller or legacy phone restores split screen without restarting', () => {
-  const r = grid();
-  r.advance(6);
+  const r = grid({}, 4);
+  r.advance(21);
   assert.ok(direct(r));
   r.steer('p0', { launchId: 'id0', controller: true, lane: 2, seq: 1 });
   assert.equal(direct(r), null);
   assert.equal(r.players[0].lane, 2);
   assert.equal(r.time, 3);
-  const old = grid({ arena: false });
-  old.advance(6);
+  const old = grid({ arena: false }, 4);
+  old.advance(21);
   assert.equal(direct(old), null);
+  // 5-10 player heats keep broadcast mode on TV even if one phone falls back.
+  const large = grid({ arena: false });
+  large.advance(6);
+  assert.ok(direct(large));
 });
 test('mobile reproduces seeded lanes, sky path, timers and pilot without broadcasting paint data', () => {
   const r = grid();

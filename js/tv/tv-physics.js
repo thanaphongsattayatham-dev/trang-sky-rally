@@ -467,7 +467,7 @@ export class Race {
     // Process every crossed row once, even when the browser drops a frame.
     if (this.phase === 'joining' && now >= this.until) {
       if (this.players.length === 1) {
-        for (let i = 1; i < rules.maxActivePlanes; i++) {
+        for (let i = 1; i < samples.length; i++) {
           const rival = i === 1 && this.players[0].challenge ? ace : samples[i];
           this.players.push(pilot({ ...rival, launchId: 'solo-' + this.round + '-' + i }, i));
         }
@@ -592,12 +592,24 @@ export function formationOffset(players, p, time) {
 
 // Normalized top-left coordinates shared by WebGL and the HTML instrument panels.
 export function viewport(count, i) {
-  const half = count > 2;
-  const wide = count === 1 || (count === 3 && i === 2);
+  if (count <= 4) {
+    const half = count > 2;
+    const wide = count === 1 || (count === 3 && i === 2);
+    return {
+      x: wide ? 0 : (i % 2) * 0.5,
+      y: 0.1 + (half && i > 1 ? 0.45 : 0),
+      w: wide ? 1 : 0.5,
+      h: half ? 0.45 : 0.9,
+    };
+  }
+  const cols = Math.ceil(count / 2);
+  const row = Math.floor(i / cols);
+  const col = i % cols;
+  const inRow = row === 0 ? cols : count - cols;
   return {
-    x: wide ? 0 : (i % 2) * 0.5,
-    y: 0.1 + (half && i > 1 ? 0.45 : 0),
-    w: wide ? 1 : 0.5,
-    h: half ? 0.45 : 0.9,
+    x: col / inRow,
+    y: 0.1 + row * 0.45,
+    w: 1 / inRow,
+    h: 0.45,
   };
 }

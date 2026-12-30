@@ -339,7 +339,7 @@ export class WorldManager {
   }
 
   layout(count) {
-    this.width = [0, 20, 17.5, 15, 12.5][count];
+    this.width = [0, 20, 17.5, 15, 12.5][count] ?? Math.max(5.8, 52 / count);
     this.total = this.width * count;
     this.count = count;
     this.strips[0].material.map = count === 1 ? this.sharedTrack : this.firstTrack;

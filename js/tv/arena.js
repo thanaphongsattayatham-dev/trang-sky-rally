@@ -68,7 +68,11 @@ const labels = {
 };
 const rotation = ['aerial', 'front', 'pan', 'flyby', 'aerial', 'pan', 'front', 'flyby'];
 export function direct(r, previous) {
-  if (r.practice || !['countdown', 'flying'].includes(r.phase) || r.players.some((p) => !p.bot && p.controller))
+  if (
+    r.practice ||
+    !['countdown', 'flying'].includes(r.phase) ||
+    (r.players.length <= 4 && r.players.some((p) => !p.bot && p.controller))
+  )
     return null;
   const pack = r.players.filter((p) => p.finish == null).sort((a, b) => b.distance - a.distance);
   const front = pack[0];
